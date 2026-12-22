@@ -9,8 +9,19 @@
 <link>https://mindseye.sharonhoward.org/blog.html</link>
 <atom:link href="https://mindseye.sharonhoward.org/blog.xml" rel="self" type="application/rss+xml"/>
 <description>A historian&#39;s data blog</description>
-<generator>quarto-1.9.36</generator>
-<lastBuildDate>Sun, 15 Nov 2026 00:00:00 GMT</lastBuildDate>
+<generator>quarto-1.11.9</generator>
+<lastBuildDate>Tue, 22 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>A SPARQLing Early Modern Christmas</title>
+  <dc:creator>Sharon Howard</dc:creator>
+  <link>https://mindseye.sharonhoward.org/posts/wikidata-early-modern-christmas-people/</link>
+  <description><![CDATA[ Interactive map of people born on Christmas Day between 1500 and 1799, according to Wikidata ]]></description>
+  <category>maps</category>
+  <category>interactive</category>
+  <category>wikidata</category>
+  <guid>https://mindseye.sharonhoward.org/posts/wikidata-early-modern-christmas-people/</guid>
+  <pubDate>Tue, 22 Dec 2026 00:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Women at the Olympics, 1896-2026</title>
   <dc:creator>Sharon Howard</dc:creator>
@@ -212,17 +223,6 @@
   <category>petitioning</category>
   <guid>https://mindseye.sharonhoward.org/posts/slopegraphs/</guid>
   <pubDate>Wed, 23 Jul 2025 23:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>Petitions in ggplot and Observable Plot</title>
-  <dc:creator>Sharon Howard</dc:creator>
-  <link>https://mindseye.sharonhoward.org/posts/ggplot-to-observable-petitions/</link>
-  <description><![CDATA[ I’ve started exploring <a href="https://quarto.org/docs/interactive/ojs/">Quarto’s built in support for Observable JS</a> to make interactive charts. Here I’m working through converting <a href="https://the-power-of-petitioning.github.io/topics.html#overview-of-topics">a bar chart of petitioning topics I made earlier</a> in ggplot to use <a href="https://observablehq.com/plot/">Observable Plot</a>. ]]></description>
-  <category>interactive</category>
-  <category>methods</category>
-  <category>petitioning</category>
-  <guid>https://mindseye.sharonhoward.org/posts/ggplot-to-observable-petitions/</guid>
-  <pubDate>Wed, 02 Jul 2025 23:00:00 GMT</pubDate>
 </item>
 </channel>
 </rss>

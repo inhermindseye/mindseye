@@ -9,8 +9,19 @@
 <link>https://mindseye.sharonhoward.org/</link>
 <atom:link href="https://mindseye.sharonhoward.org/index.xml" rel="self" type="application/rss+xml"/>
 <description>A historian&#39;s data blog</description>
-<generator>quarto-1.9.36</generator>
-<lastBuildDate>Sun, 15 Nov 2026 00:00:00 GMT</lastBuildDate>
+<generator>quarto-1.11.9</generator>
+<lastBuildDate>Tue, 22 Dec 2026 00:00:00 GMT</lastBuildDate>
+<item>
+  <title>A SPARQLing Early Modern Christmas</title>
+  <dc:creator>Sharon Howard</dc:creator>
+  <link>https://mindseye.sharonhoward.org/posts/wikidata-early-modern-christmas-people/</link>
+  <description><![CDATA[ Interactive map of people born on Christmas Day between 1500 and 1799, according to Wikidata ]]></description>
+  <category>maps</category>
+  <category>interactive</category>
+  <category>wikidata</category>
+  <guid>https://mindseye.sharonhoward.org/posts/wikidata-early-modern-christmas-people/</guid>
+  <pubDate>Tue, 22 Dec 2026 00:00:00 GMT</pubDate>
+</item>
 <item>
   <title>Women at the Olympics, 1896-2026</title>
   <dc:creator>Sharon Howard</dc:creator>
@@ -108,17 +119,6 @@
   <category>poor</category>
   <guid>https://mindseye.sharonhoward.org/posts/cdrv-pauper-removals-map/</guid>
   <pubDate>Sat, 07 Mar 2026 00:00:00 GMT</pubDate>
-</item>
-<item>
-  <title>TPOP Quarter Sessions Petitions Explorer</title>
-  <dc:creator>Sharon Howard</dc:creator>
-  <link>https://mindseye.sharonhoward.org/dashboards/tpop-qs-explorer.html</link>
-  <description><![CDATA[ Summary: an interactive data explorer for 1700 petitions to magistrates, 1573-1800. ]]></description>
-  <category>interactive</category>
-  <category>TPOP</category>
-  <category>petitioning</category>
-  <guid>https://mindseye.sharonhoward.org/dashboards/tpop-qs-explorer.html</guid>
-  <pubDate>Sat, 31 Jan 2026 00:00:00 GMT</pubDate>
 </item>
 </channel>
 </rss>

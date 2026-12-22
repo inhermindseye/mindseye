@@ -21,7 +21,9 @@ This data is released under a Creative Commons Attribution-ShareAlike 4.0 Intern
 Description
 ----------------
 
-Textual data and documentation relating to approximately 28000 individuals in 10700 examinations, originally digitised as part of [London Lives](http://www.londonlives.org).
+Textual data and documentation relating to approximately 28000 individuals in 10700 examinations, originally digitised as part of [London Lives](http://www.londonlives.org). 
+
+Data on [Zenodo](https://doi.org/10.5281/zenodo.596159)
 
 February 2026: 
 
@@ -307,5 +309,3 @@ Future plans
 * Identify and extract pauper examinations and related material in the London Lives Sessions Papers
 * Linkage to related documents in London Lives, such as [Bastardy Bonds](https://www.londonlives.org/about/wb) and [Registers of Removed Paupers](https://www.londonlives.org/about/rv)
 
-
-[![zenodo](https://zenodo.org/badge/51260676.svg)](https://zenodo.org/badge/latestdoi/51260676)

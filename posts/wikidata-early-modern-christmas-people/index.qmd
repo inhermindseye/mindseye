@@ -1,0 +1,1548 @@
+---
+title: "A SPARQLing Early Modern Christmas"
+description: "Interactive map of people born on Christmas Day between 1500 and 1799, according to Wikidata"
+date: "2026-12-22"
+author: "Sharon Howard"
+categories: [maps, interactive, wikidata]
+format: html
+execute: 
+  warning: false
+  message: false
+  echo: false
+---
+
+## A holiday diversion 
+
+[Wikidata](https://www.wikidata.org/wiki/Wikidata:Main_Page) is "a free and open knowledge graph that can be read and edited by both humans and machines". It's a closely related project to Wikipedia, but a database for structured data rather than prose articles. 
+
+That includes massive amounts of *historical* data, and it can be a great resource for historians. I'm a big fan. But it's much less easy to use than Wikipedia; it uses a complex data model and anything more than very simple queries involve learning [SPARQL](https://en.wikipedia.org/wiki/SPARQL) (although Wikidata does offer user-friendly tools to avoid/help with writing SPARQL, as well as plenty of tutorials). 
+
+I found out recently that Wikidata is [migrating to a new version](https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service/WDQS_backend_update/Migrate) of its SPARQL Query Service (WDQS) and so I've started testing out whether any of my old [Beyond Notability](https://beyond-notability.wikibase.cloud/wiki/Main_Page) queries need updating, as well as taking the opportunity to brush up on my SPARQL skills. 
+
+And it's December, so why not explore early modern people in Wikidata who were born on Christmas Day?
+
+*Bonus*: here's a [grid](https://w.wiki/3LdM2){target="_blank"} of people in the query results who have linked portraits on Wikimedia Commons.
+
+### notes and caveats
+
+The information presented is only as reliable as Wikidata itself. Expect, well, let's call them quirks. There aren't usually many gross errors (every piece of information entered is *supposed* to have supporting references), but the way in which it's created by many people means that it can often be inconsistent; for example, in practice there seem to be rather fuzzy boundaries between [occupation](https://www.wikidata.org/wiki/Property:P106) and [position held](https://www.wikidata.org/wiki/Property:P39), and labels for either often defy standardisation. 
+
+The query I'm using has an inherent bias towards people about whom enough is known to record a precise date of birth, and the map further reduces it to those who have a mappable place of birth or death (though the full set of nearly 1000 people can be browsed in the table). The geographical concentrations are also revealing of the database's biases.
+
+Apart from locations, I've selected certain kinds of information that are regularly recorded: parents, spouses, occupation and/or position held, [country of citizenship](https://www.wikidata.org/wiki/Property:P27), and links to Wikipedia. People often have Wikipedia pages on several different language sites and I show a maximum of two per person (just one in the table). If there's an English language page, that will be prioritised. 
+
+I could have included *many* more categories of information more or less frequently recorded: children, siblings, titles, manner of death, languages, religion, education, instrument played, links to other databases... you get the idea.
+
+
+
+```{r r-stuff}
+library(scales)  
+library(janitor) 
+library(glue)
+
+library(tidytext)
+library(tidyverse)
+
+library(ggthemes)
+theme_set(theme_minimal()) # set preferred ggplot theme 
+
+
+# remotes::install_github("aourednik/SPARQLchunks", build_vignettes = TRUE)
+suppressPackageStartupMessages(library(SPARQLchunks) ) # can't get chunks working! but it's fine for inline queries.
+
+# sparql2df adding 1 set of prefixes 
+
+sparql2df_prefix <- function(endpoint, prefixes, data) {
+  sparql2df(endpoint, paste(prefixes, data))
+}
+
+# a standard query using bn_prefixes and bn_endpoint. sparql= 'query string *without prefixes*'
+bn_std_query <- function(sparql){
+  c(paste(
+    bn_prefixes,
+    sparql
+  )) |>
+    sparql2df(endpoint=bn_endpoint) 
+}
+
+
+#mutate(across(c(a, b), ~str_extract(., "([^/]*$)") )) 
+# previous: \\bQ\\d+$
+# make an ID out of a wikibase item URL. v is often but not always person. could be eg item, place, woman, etc.
+make_item_id <- function(df, v) {
+  df |>
+    mutate(id = str_extract({{v}}, "([^/]*$)")) |>
+    relocate(id)
+}
+
+# use across to extract IDs from URLs for 1 or more cols, no renaming or relocating
+# across_cols can be any tidy-select kind of thing
+# generally only use this on ID cols, but sometimes qualifiers can be mixed: what if there were a / somewhere in a non URI  ??? 
+# could add http to the rgx? then you'd have to change to str_match.
+make_ids <- function(data, across_cols=NULL, ...) {
+  data |>
+    mutate(across({{across_cols}}, ~str_extract(., "([^/]*$)")))
+}
+
+
+wd1_endpoint <- "https://query.wikidata.org/sparql" 
+
+wd_endpoint <- "https://query-next.wikidata.org/sparql"
+
+
+## for glueing things
+
+wikidata_url <- "https://www.wikidata.org/wiki/"
+
+start_year <- "1499"
+end_year <- "1800"
+lang_codes <- "mul, en, fr, de, it, es, nl, ru, ja, zh, pt, pl, sv, ar, uk, ca, und, bg, cs, da, he, hyw, hy, tr, be, fa, hu, mk, sk, ur" # string not vector!
+# probably only really need these: "en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul"
+```
+
+
+
+
+```{r death}
+# keep birth to do the check
+
+death_date_sparql <-
+  glue(.open = "[[", .close = "]]", 
+"SELECT distinct ?person ?birth ?death ?precision
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth ;
+         wdt:P21 ?sex . 
+  # death date with precision
+  ?person p:P570  ?statement. # date 
+  ?statement psv:P570 ?valueNode.
+  ?valueNode wikibase:timeValue ?death.
+  ?valueNode wikibase:timePrecision ?precision.
+
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+}
+ORDER BY ?birth
+")
+
+death_result_df <- sparql2df(wd_endpoint, death_date_sparql)
+
+death_deduped <-
+death_result_df |>
+  make_ids(c(person)) |>
+  mutate(across(c(birth, death), ~parse_date_time(., "ymdHMS"))) |>
+  mutate(year_death=year(death), year_birth=year(birth)) |>
+# 3 have same birth and death date; 1 might be correct (unnamed baby), other two def wrong. just drop all 3
+  filter(year_death>year_birth) |>
+  # now you can drop birth
+  distinct(person, death, precision, year_death) |>
+  #arrange(person) |>
+  #add_count(person) |>
+  #filter(n>1) |>
+  group_by(person) |>
+  # arrange by precision first, so most precise are always last
+  arrange(precision, death, .by_group = TRUE) |>
+  # this was for checking that the final outcome was most precise.
+  # mutate(min_precision=min(precision), max_precsion=max(precision)) |>
+  # now get just the last row. checks seem good.
+  top_n(1, row_number()) |>
+  ungroup() 
+
+# needed this when death was in main query as an optional
+#  mutate(death = if_else(str_detect(death, "www.wikidata.org/.well-known/genid/"), NA, death)) |>
+# also don't need the !NA filter now
+#  filter(year_birth<year_death | is.na(year_death))
+```
+
+
+
+```{r main-query}
+# no longer including death date or geo queries.
+# but should include all necessary lang codes to ensure that no one lacks a label.
+
+xmas_sparql <- 
+glue(.open = "[[", .close = "]]", 
+"
+SELECT ?person ?personLabel ?sexLabel ?birth
+?occupationLabel ?positionLabel 
+?fatherLabel ?motherLabel ?spouseLabel
+ ?image ?occupation ?position ?father ?mother ?spouse
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . # only lose 4 without optional?
+  #OPTIONAL { ?person wdt:P570 ?death . }
+  optional { ?person wdt:P106 ?occupation . }
+  optional { ?person wdt:P39 ?position . }
+  optional { ?person wdt:P22 ?father . }
+  optional { ?person wdt:P25 ?mother . }
+  optional { ?person wdt:P26 ?spouse . }
+  #optional { ?person wdt:P40 ?child . } # get these separately if you want them
+  optional { ?person wdt:P18 ?image . } # not that many...  
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+  SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
+}
+ORDER BY ?birth
+")
+
+
+  # image = p18. 
+  # p27 country of citizenship. p19 place of birth. p20 place of death.
+  # p735 given name. p734  family name. p22 father. p25 mother. p26 spouse. p40 child.
+  # p97 noble title. p106 occupation. p39 position held. p140 religion/worldview. p69 educated at
+  # p569 date of birth. p570 date of death.
+
+
+xmas_main_df <- sparql2df(wd_endpoint, xmas_sparql)
+
+xmas_main <-
+xmas_main_df |>
+  make_ids(c(person, occupation, position, father, mother, spouse )) |>
+  mutate(across(everything(), ~na_if(., ""))) |>
+  mutate(birth=parse_date_time(birth, "ymdHMS")) |>
+  mutate(year_birth=year(birth))  |>
+  # this shouldn't make any difference now. 
+  filter(!str_detect(personLabel, "^Q\\d")) |>
+  # 1 person has both m and f. drop.
+  filter(n_distinct(sexLabel)==1, .by = person) 
+
+
+# these are all the same precision (obvs) so don't fanny about.
+birth_deduped <-
+xmas_main |>
+  distinct(person, birth, year_birth) |>
+  group_by(person) |>
+  top_n(1, year_birth) |>
+  ungroup()
+
+
+## make a single html string with <li> and then you don't have to worry about making loops in leaflet
+xmas_spouses_html <-
+xmas_main |>
+  filter(!is.na(spouse)) |>
+  filter(str_detect(spouse, "^Q")) |>
+  distinct(person, spouse, spouseLabel)  |>
+  mutate(spouse_link_url = glue("{wikidata_url}{spouse}")) |>
+  mutate(spouse_link_html = glue("<li><a href='{spouse_link_url}' target='_blank'>{spouseLabel}</a></li>")) |>
+  group_by(person) |>
+  summarise(spouses = glue_collapse(spouse_link_html, sep = "\n")) |>
+  ungroup()
+
+# ditto occupations. in fact combine with positions held
+xmas_occupations_html <-
+  xmas_main |>
+  filter(!is.na(occupation)) |>
+  filter(str_detect(occupation, "^Q")) |>
+  # one occupation without label, just drop it.
+  filter(occupationLabel!=occupation) |>
+  select(person, occupationLabel)  |>
+  #rename(occposLabel = occupationLabel) |>
+  bind_rows(
+    xmas_main |>
+  filter(!is.na(position)) |>
+  filter(str_detect(position, "^Q")) |>
+  distinct(person, positionLabel) |>
+    rename(occupationLabel = positionLabel)
+  ) |>
+  distinct(person, occupationLabel) |>
+  arrange(person) |>
+  mutate(occupation_link_html = glue("<li>{occupationLabel}</li>")) |>
+  group_by(person) |>
+  arrange(str_to_lower(occupationLabel), .by_group = TRUE) |>
+  summarise(occupations = glue_collapse(occupation_link_html, sep = "\n")) |>
+  ungroup()
+
+
+xmas_image_deduped <-
+xmas_main |>
+  filter(!is.na(image)) |>
+  distinct(person, image) |>
+  group_by(person) |>
+  top_n(1, row_number()) |>
+  ungroup()
+```
+
+
+
+```{r wikipedia}
+wiki_sparql <- "
+SELECT ?person ?birth ?wikipedia
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . # only lose 4 without optional?
+
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>1499 && year(?birth)<1800)
+         
+          ?wikipedia schema:about ?person .
+          #?wikipedia schema:inLanguage 'en' .
+         
+          #FILTER (SUBSTR(str(?wikipedia), 1, 25) = 'https://en.wikipedia.org/')
+         
+}
+"
+
+wiki_result_df <- sparql2df(wd_endpoint, wiki_sparql)
+
+wikipedia_counted <-
+wiki_result_df |>
+  make_ids(c(person )) |>
+  distinct(person, wikipedia) |>
+  mutate(where = str_extract(wikipedia, "^.*\\.org")) |>
+  filter(str_detect(wikipedia, "wikipedia")) |>
+  add_count(where)
+
+## take (up to) two top lang pages for each person. so if there's an english one it should always pick that.
+wikipedia_html <-
+wikipedia_counted |>
+  group_by(person) |>
+  top_n(2, n) |>
+  ungroup() |>
+  mutate(lang = str_match(where, "https://([a-z]+)")[,2]) |>
+  distinct(person, wikipedia, lang)  |>
+  #mutate(w_link_url = glue("{wikipedia}{lang}")) |>
+  mutate(w_link_html = glue("<li><a href='{wikipedia}' target='_blank'>{lang}</a></li>")) |>
+  group_by(person) |>
+  arrange(lang, .by_group = TRUE) |>
+  summarise(ww = glue_collapse(w_link_html, sep = "\n")) |>
+  ungroup()
+
+wiki_commons <-
+wiki_result_df |>
+  make_ids(c(person )) |>
+  distinct(person, wikipedia) |>
+  filter(str_detect(wikipedia, "commons"))
+
+
+# reduce to *one* per person, english first, for the table.
+wikipedia_one <-
+wikipedia_counted |>
+  group_by(person) |>
+  top_n(1, n) |>
+  top_n(1, row_number()) |> # lol don't ask
+  ungroup() |>
+  mutate(lang = str_match(where, "https://([a-z]+)")[,2]) |> 
+  distinct(person, wikipedia, lang) 
+```
+
+
+
+```{r geocoords}
+birth_geo_sparql <- 
+glue(.open = "[[", .close = "]]", 
+"
+SELECT ?person ?birth 
+?place_birthLabel  ?place_birth ?wd_long ?wd_lat
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . # only lose 4 without optional?
+  ?person wdt:P19 ?place_birth . 
+      ?place_birth wdt:P625 ?wd_geo .  
+  
+      BIND(geof:longitude(?wd_geo) AS ?wd_long) 
+      BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
+
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+  SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
+}
+ORDER BY ?birth
+")
+
+death_geo_sparql <- 
+glue(.open = "[[", .close = "]]", 
+"
+SELECT ?person ?birth ?death
+?place_deathLabel  ?place_death
+?wd_long ?wd_lat
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . 
+  OPTIONAL { ?person wdt:P570 ?death . }
+  ?person wdt:P20 ?place_death . 
+    ?place_death wdt:P625 ?wd_geo .  
+  
+    BIND(geof:longitude(?wd_geo) AS ?wd_long) 
+    BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
+
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+  SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
+}
+ORDER BY ?birth
+")
+
+
+# optional geocoords adds about half a dozen results. 
+# if you want to map them you'll have to remember to filter.
+citizenship_geo_sparql <- 
+glue(.open = "[[", .close = "]]", 
+"
+SELECT ?person ?birth 
+?countryLabel ?country 
+?wd_long ?wd_lat
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . 
+  ?person wdt:P27 ?country . 
+   optional {?country wdt:P625 ?wd_geo .  }
+  
+    BIND(geof:longitude(?wd_geo) AS ?wd_long) 
+    BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
+
+  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+  SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
+}
+ORDER BY ?birth
+")
+
+
+birth_geo_result_df <- sparql2df(wd_endpoint, birth_geo_sparql)
+death_geo_result_df <- sparql2df(wd_endpoint, death_geo_sparql)
+citizenship_geo_result_df <- sparql2df(wd_endpoint, citizenship_geo_sparql)
+
+birth_geo_result <-
+birth_geo_result_df |>
+  make_ids(c(person, place_birth))|>
+  mutate(across(c(birth), ~parse_date_time(., "ymdHMS")))
+
+death_geo_result <-
+death_geo_result_df |>
+  make_ids(c(person, place_death)) |>
+  mutate(across(c(birth, death), ~parse_date_time(., "ymdHMS")))
+
+citizenship_geo_result <-
+citizenship_geo_result_df |>
+  make_ids(c(person, country))|>
+  mutate(across(c(birth), ~parse_date_time(., "ymdHMS")))
+
+birth_geo_deduped <-
+birth_geo_result |>
+  filter(!is.na(wd_long)) |>
+  group_by(person) |>
+  top_n(1, row_number()) |>
+  ungroup()
+
+death_geo_deduped <-
+death_geo_result |>
+  # this shouldn't be necessary but it is
+  filter(!is.na(wd_long)) |>
+  distinct(person, death, place_deathLabel, place_death, wd_long, wd_lat) |>
+  group_by(person) |>
+  top_n(1, row_number()) |>
+  ungroup()
+
+
+## combine birth and death geo into a single column; add type. 
+birth_death_geo_type <-
+birth_geo_deduped |>
+  select(person, place_label=place_birthLabel, place=place_birth, wd_long, wd_lat) |>
+  mutate(geo_type="birth") |>
+  bind_rows(
+    death_geo_deduped |>
+      select(person, place_label=place_deathLabel, place=place_death, wd_long, wd_lat) |>
+      mutate(geo_type="death")
+  ) |>
+  arrange(person) |>
+  #filter(n()>1, .by = person) |>
+  group_by(person, place, place_label, wd_long, wd_lat) |>
+  arrange(geo_type, .by_group = TRUE) |>
+  summarise(geo_type = glue_collapse(geo_type, sep = " "), .groups = "drop_last") |>
+  ungroup() 
+
+birth_death_geo <-
+birth_death_geo_type |>
+  left_join(birth_geo_deduped |> select(-birth) |> rename(birth_long=wd_long, birth_lat=wd_lat), join_by(person)) |>
+  left_join(death_geo_deduped |> select(-death) |> rename(death_long=wd_long, death_lat=wd_lat), join_by(person))  |> 
+  # geo_type should tell you which type this row is. then birth_death_type tells you what that person has?
+  mutate(birth_death_type  = case_when(
+    geo_type=="birth death" ~ "birth death same", # one row per person
+    place_birth!=place_death ~ "birth death different", # two rows for person
+    is.na(place_birth) & !is.na(place_death) ~ "death only", # one row per person
+    !is.na(place_birth) & is.na(place_death) ~ "birth only" # one row per person
+  )) |>
+  #arrange(person) |>
+  relocate(birth_death_type, .after= geo_type) 
+
+
+xmas_countries_html <-
+citizenship_geo_result |>
+  distinct(person, countryLabel, country)  |>
+  filter(str_detect(country, "^Q")) |>
+  #filter(country==countryLabel) 0
+  mutate(country_link_url = glue("{wikidata_url}{country}")) |>
+  mutate(country_link_html = glue("<li><a href='{country_link_url}' target='_blank'>{countryLabel}</a></li>")) |>
+  group_by(person) |>
+  arrange(str_to_lower(countryLabel), .by_group = TRUE) |>
+  summarise(countries = glue_collapse(country_link_html, sep = "\n")) |>
+  ungroup()
+```
+
+
+
+```{r put-things-together}
+
+## one row per person, may want this for a table
+## anything other than person, sex and birth date may be NA.
+xmas_person <-
+xmas_main |>
+  arrange(birth) |>
+  distinct(person, personLabel, sexLabel, motherLabel, fatherLabel, mother, father)  |>
+  # clean up a few problem parent labels
+  mutate(across(c(motherLabel, fatherLabel), ~if_else(str_detect(., "^Q\\d"), NA, .))) |>
+  mutate(mother = if_else(is.na(motherLabel), NA, mother)) |>
+  mutate(father = if_else(is.na(fatherLabel), NA, father)) |>
+  # add deduped birth and death dates
+  left_join(birth_deduped, join_by(person)) |>
+  left_join(death_deduped |> select(person, death, death_precision=precision, year_death), join_by(person)) |>
+  left_join(birth_geo_deduped |> select(person, place_birthLabel, place_birth, birth_long=wd_long, birth_lat=wd_lat), join_by(person)) |>
+  left_join(death_geo_deduped |> select(person, place_deathLabel, place_death, death_long=wd_long, death_lat=wd_lat), join_by(person)) |>
+  left_join(xmas_image_deduped, join_by(person)) |>
+  left_join(wikipedia_one, join_by(person))
+  # multi info
+  # if not using this in a map will want these differently (if including the info at all).
+  # left_join(xmas_spouses_html, join_by(person)) |>
+  # left_join(xmas_occupations_html, join_by(person)) |>
+  # left_join(xmas_countries_html, join_by(person))
+
+
+## *per place* with person info, for the map itself
+xmas_birth_death_geo_person <-
+xmas_main |>
+  distinct(person, personLabel, sexLabel, motherLabel, fatherLabel, mother, father)  |>
+  # clean up a few problem parent labels
+  mutate(across(c(motherLabel, fatherLabel), ~if_else(str_detect(., "^Q\\d"), NA, .))) |>
+  mutate(mother = if_else(is.na(motherLabel), NA, mother)) |>
+  mutate(father = if_else(is.na(fatherLabel), NA, father)) |>
+  # add deduped birth and death dates
+  left_join(birth_deduped, join_by(person)) |>
+  arrange(birth) |>
+  left_join(death_deduped |> select(person, death, death_precision=precision, year_death), join_by(person)) |>
+  left_join(xmas_spouses_html, join_by(person))  |>
+  left_join(xmas_occupations_html, join_by(person)) |>
+  inner_join(birth_death_geo, join_by(person)) |>
+  left_join(wikipedia_html, join_by(person))  |>
+  left_join(xmas_countries_html, join_by(person))
+
+```
+
+```{r}
+# 330
+# xmas_person |>
+#   anti_join(xmas_birth_death_geo_person, join_by(person)) |>
+#   count(place_birth, birth_long, place_death, death_long)
+```
+
+```{r filter-name-lists}
+xmas_names_mapped <-
+xmas_birth_death_geo_person |>
+  distinct(personLabel, person) |>
+  arrange(personLabel)
+
+xmas_names <-
+  xmas_person |>
+  select(personLabel, person) |>
+  arrange(personLabel)
+```
+
+```{r}
+xmas_places <-
+xmas_birth_death_geo_person |>
+  distinct(place_label, place) |>
+  arrange(place_label)
+```
+
+
+
+
+```{r}
+ojs_define(ojs_xmas_person = xmas_person)
+ojs_define(ojs_xmas_geo_person = xmas_birth_death_geo_person)
+ojs_define(ojs_xmas_names_mapped = xmas_names_mapped)
+ojs_define(ojs_xmas_names = xmas_names)
+ojs_define(ojs_xmas_places = xmas_places)
+```
+
+```{ojs}
+ojsXmasPerson = transpose(ojs_xmas_person)
+ojsXmasGeoPerson = transpose(ojs_xmas_geo_person)
+ojsXmasNamesMapped = transpose(ojs_xmas_names_mapped)
+ojsXmasNames = transpose(ojs_xmas_names)
+ojsXmasPlaces = transpose(ojs_xmas_places)
+```
+
+
+```{ojs}
+xmas_names = 
+  ojsXmasNames
+    .map(d => d.personLabel)
+
+xmas_names_mapped = 	
+  ojsXmasNamesMapped
+	  .map(d => d.personLabel)
+	  
+xmas_places = 
+  ojsXmasPlaces
+    .map(d => d.place_label)
+```
+
+
+
+```{ojs}
+function createMultiGeoData(data) {
+  const geoData = {
+    type: 'FeatureCollection',
+    // not sure about the urn here. seems ok
+    crs: {type: 'name', properties: {name: 'urn:ogc:def:crs:EPSG::27700'}},
+    features: []
+  };
+  data.map(h => {
+    geoData.features.push({
+      type: 'Feature',
+      properties: {
+        id: h.person,
+        name: h.personLabel,
+        sex: h.sexLabel,
+        place_id: h.place,
+        place: h.place_label,
+        birth: h.birth,
+        geo_type: h.geo_type,
+  			birth_death_type: h.birth_death_type,
+        year: h.year_birth,
+        year_death: h.year_death,
+        mother: h.motherLabel,
+        mother_id: h.mother,
+        father: h.fatherLabel,
+        father_id: h.father,
+        spouses: h.spouses,
+        occupations: h.occupations,
+        place_birth: h.place_birthLabel,
+        place_death: h.place_deathLabel,
+        place_birth_id: h.place_birth,
+        place_death_id: h.place_death,
+        countries: h.countries,
+        wiki: h.ww
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [h.wd_long, h.wd_lat]
+      }
+    });
+  });
+  return geoData;
+}
+```
+
+```{ojs}
+geoData = createMultiGeoData(ojsXmasGeoPerson)
+```
+
+
+
+## Map
+
+Zoom in (or click on clusters); click on single markers to view individual details. You can also browse and search the table below for people and places of interest.
+ 
+```{ojs}
+viewof startEndRange = interval2([1500, 1800], {
+  step: 5,
+  //value: [1500, 1800],
+  color: "#146B3A",
+  label: 'Dates',
+})
+```
+
+```{ojs}
+viewof searchNames = Inputs.search(xmas_names_mapped, {label: "Search names"})
+```
+
+```{ojs}
+viewof searchPlaces = Inputs.search(xmas_places, {label: "Search places"})
+```
+
+
+```{ojs}
+viewof sexCheck = Inputs.checkbox(["female", "male"], {value: ["female", "male"], label: "Filter gender"})
+```
+
+```{ojs}
+map = {
+ const div = yield htl.html`<div style="height: 400px; border: 1px solid #146B3A">`;
+
+// OF
+//const div = display(document.createElement("div"));
+//div.style = "height: 500px;";
+
+const map = L.map(div)
+  .setView([25, 8], 2);
+
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+})
+  .addTo(map);
+
+  
+const mcg = markerCluster({
+            spiderfyDistanceMultiplier: 1.5,
+            maxClusterRadius: 40
+            })
+            .addTo(map);
+	
+
+
+const multigeoData = geoData;
+
+
+	// single markers with a simple popup for testing. 
+	
+  let markers = L.geoJSON(null, {
+  
+  
+    onEachFeature: function (feature, layer) {
+    
+      const data = feature.properties;
+      
+      const tip = `<div class="popup">${data.name}</div>`; 
+      
+      
+      
+      // i'd like both popup and tooltip but make hover hidden when popup is active.
+      // seems possible but more complex code...
+      // https://stackoverflow.com/questions/55267558/show-leaflet-tooltip-on-hover-only-when-popup-is-not-being-shown
+      // put tooltip on top and tweaking offsets helps. tooltip can be wider than popup (latter wraps) and doesn't seem to be an option to set a maxwidth (there is for popups) but can live with that
+     // or some other way to keep a clicked marker highlighted until you click another one?
+      
+      layer.bindPopup(tip, {offset: [0,5], maxWidth: 400}); // click.
+      layer.bindTooltip(tip, {sticky: true, offset: [0,-3], direction: 'top'}); // hover. 
+      
+      
+      
+      // handle NAs (undefined) need to start with an empty const.
+
+      let motherInfo = '';
+      if(data.mother) {motherInfo = `<li><i>Mother:</i> <a href='https://www.wikidata.org/wiki/${data.mother_id}' target='_blank'>${data.mother}</a> </li>`; } // don't need else.
+      
+			let fatherInfo = '';
+      if(data.father) {fatherInfo = `<li><i>Father:</i> <a href='https://www.wikidata.org/wiki/${data.father_id}' target='_blank'>${data.father}</a> </li>`; }      
+
+			let spousesInfo = '';
+			if(data.spouses) {spousesInfo = `<li><i>Married:</i> <ul>${data.spouses}</ul></li>`}
+			
+	
+			let occupationsInfo = '';
+			if(data.occupations) {occupationsInfo = `<li><i>Occupation/Position:</i> <ul>${data.occupations}</ul></li>`}
+
+	
+			let countriesInfo = '';
+			if(data.countries) {countriesInfo = `<li><i>Countries:</i> <ul>${data.countries}</ul></li>`}	
+			
+			let wikiInfo = '';
+			if(data.wiki) {wikiInfo = `<li><i>Wikipedia:</i> <ul>${data.wiki}</ul></li>`}			
+			
+			let deathInfo = '';
+			if(data.year_death) {deathInfo = `<li><i>Died:</i> ${data.year_death}</li>`}
+			
+
+		let deathPlaceInfo = '';
+			if(data.year_death && data.place_death) {
+				deathPlaceInfo = `<li><i>Died:</i> ${data.year_death} at <a href='https://www.wikidata.org/wiki/${data.place_death_id}' target='_blank'>${data.place_death}</a></li>` ;
+				} else if(data.year_death && !data.place_death) {
+					deathPlaceInfo = `<li><i>Died:</i> ${data.year_death} </li>` ;
+				} else if(data.place_death && !data.year_death) {
+					deathPlaceInfo = `<li><i>Died:</i> at <a href='https://www.wikidata.org/wiki/${data.place_death_id}' target='_blank'>${data.place_death}</a> </li>` ;
+			}
+			
+			
+		let placeBirthInfo = '';
+		if(data.place_birth){ placeBirthInfo = ` at <a href='https://www.wikidata.org/wiki/${data.place_birth_id}' target='_blank'>${data.place_birth}</a>` }
+
+      // html content
+      // need div on page as well to display
+
+      const html = 
+      	`<h3><a href='https://www.wikidata.org/wiki/${data.id}' target='_blank'>${data.name}</a></h3>` + 
+      	`<p>Place: <a href='https://www.wikidata.org/wiki/${data.place_id}' target='_blank'>${data.place}</a> </p>`  +
+
+      	`<ul>` +
+           `<li><i>Born:</i> ${data.year}` + placeBirthInfo + `</li>` +
+           deathPlaceInfo +
+           `<li><i>Sex:</i> ${data.sex}</li>`  +
+           fatherInfo +
+           motherInfo +
+           spousesInfo +
+           occupationsInfo +
+           countriesInfo +
+           wikiInfo +
+         `</ul>` 
+  ;
+      
+      layer.on('click', () => {
+        document.getElementById('xmas_info').innerHTML = html; 
+        }) 
+        
+    },
+    
+    pointToLayer: function (feature, latlng) {
+			return L.circleMarker(latlng, {
+				radius: 4, 
+				fillColor: "#BB2528", // "#CC6000", // a bit darker than "#ff7800" 
+				color: "#000",
+				weight: 1, // width of the circle border.
+				opacity: 1,
+				fillOpacity: 1
+			});
+     }
+  }) ;  
+  
+ 
+// Once you have populated your Leaflet GeoJSON Layer Group (typically with geojsonLayer.addData(geoJsonObject), then instead of adding that group to your map, add it into your MarkerClusterGroup:
+  //markers.addData(geojsonData).addTo(map);
+
+  markers.addData(multigeoData).addTo(mcg);
+
+  // This is to make these variables accessible in other Observable cells.
+  // It is not necessary for regular HTML web pages.
+
+  mutable mapVariables = [mcg, markers];
+  //mutable mapVariables = [map, markers];
+}
+```
+
+
+
+```{ojs}
+//| classes: xmas_description
+{
+  // This handles the changes from the two sliders.
+  // In normal HTML environment, this would be inside the slider event handling function.
+  // It would be the slide option for jQuery UI range slider.
+  
+  mapVariables[1].eachLayer(l => {
+    
+    if(l.feature.properties.year > startEndRange[0] && l.feature.properties.year < startEndRange[1] 
+       &&  searchNames.includes(l.feature.properties.name) 
+       && searchPlaces.includes(l.feature.properties.place)
+       && sexCheck.includes(l.feature.properties.sex)
+      )     
+    {
+      l.addTo(mapVariables[0]);
+    } else {
+      l.removeFrom(mapVariables[0]);
+    }
+  })
+
+  // can you display stuff here? yes!
+
+  // single html output
+  return htl.html`<div id="xmas_info"></div>`;
+  
+  // nb when you change filtering any displayed details disappear and that doesn't happen if the div is outside this chunk. they don't disappear when zooming the map.
+
+  // or filtered table 
+  //return Inputs.table(xmas_person_csv.filter((d) => d.year_birth >= startEndRange[0] & d.year_birth <= startEndRange[1] )); // this works
+  
+//  return '';  // (nb no return at all -> undefined in Obs)
+}
+```
+
+
+```{ojs}
+mutable mapVariables = null;
+```
+
+
+
+
+## Table 
+
+Includes people who lack mappable birth/death places. (Filtering is independent of the map.)
+ 
+```{ojs}
+viewof startEndRange2 = interval2([1500, 1800], {
+  step: 5,
+  //value: [1500, 1800],
+  color: "#146B3A",
+  label: 'Dates',
+})
+```
+
+```{ojs}
+viewof searchNames2 = Inputs.search(xmas_names, {label: "Search names"})
+```
+
+```{ojs}
+viewof searchPlaces2 = Inputs.search(xmas_places, {label: "Search places"})
+```
+
+
+```{ojs}
+viewof sexCheck2 = Inputs.checkbox(["female", "male"], {value: ["female", "male"], label: "Filter gender"})
+```
+
+
+```{ojs}
+//| column: page
+//| classes: reqtable
+
+filteredTable = Inputs.table(
+  ojsXmasPerson.filter(
+    (d) => 
+    d.year_birth >= startEndRange2[0] && 
+    d.year_birth <= startEndRange2[1] &&  
+    searchNames2.includes(d.personLabel) &&
+    sexCheck2.includes(d.sexLabel) &&
+    ( searchPlaces2.includes(d.place_deathLabel) || searchPlaces2.includes(d.place_birthLabel)  )
+  ) , 
+  {
+	layout: "auto",
+	sort: "year_birth",
+	format: {
+		personLabel: (d, i, data) => htl.html`<a href=https://www.wikidata.org/wiki/${data[i].person} target=_blank>${d}</a>` ,
+		place_birthLabel: (d, i, data) => htl.html`<a href=https://www.wikidata.org/wiki/${data[i].place_birth} target=_blank>${d}</a>` ,
+		place_deathLabel: (d, i, data) => htl.html`<a href=https://www.wikidata.org/wiki/${data[i].place_death} target=_blank>${d}</a>` ,
+		wikipedia: (d, i, data) => htl.html`<a href=${data[i].wikipedia} target=_blank>${data[i].lang}</a>` ,
+		year_birth: (d) => `${d}`,
+		year_death: (d) => `${d}`
+	},
+	columns: [
+		"personLabel",
+		"sexLabel",
+		"year_birth",
+		"year_death",
+		"place_birthLabel",
+		"place_deathLabel",
+		"wikipedia"
+	],
+	header: {
+		personLabel: "name",
+		sexLabel: "sex",
+		year_birth: "born",
+		year_death: "died",
+		place_birthLabel: "birth place",
+		place_deathLabel: "death place"
+	}
+})
+```
+
+
+## Wikidata
+
+### a few Wikidata resources
+
+[A gentle introduction to the Wikidata Query Service](https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service/A_gentle_introduction_to_the_Wikidata_Query_Service)
+
+[Programming Historian tutorial on Wikidata for Historical Research](https://programminghistorian.org/en/lessons/wikidata-for-historical-research)
+
+[Writing a Wikidata Query: Discovering Women Writers from North Africa](https://medium.com/freely-sharing-the-sum-of-all-knowledge/writing-a-wikidata-query-discovering-women-writers-from-north-africa-d020634f0f6c)
+
+
+### querying Wikidata
+
+- The basic SPARQL query for people born on Christmas Day 1500-1799
+
+```
+SELECT ?person ?personLabel ?sexLabel ?birth 
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . 
+
+  FILTER(
+    MONTH(?birth) = 12 && DAY(?birth) = 25 
+    && year(?birth)>1499 && year(?birth)<1800
+  )
+ 
+  SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language 
+ 'en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul' .
+  }
+}
+ORDER BY ?birth
+```
+
+Try out the query in [WDQS](https://w.wiki/3LovK){target="_blank"}!
+
+
+- An example of using the query in R (with the [SPARQLchunks](https://aourednik.github.io/SPARQLchunks/) package)
+
+```
+# remotes::install_github("aourednik/SPARQLchunks", build_vignettes = TRUE)
+library(SPARQLchunks) 
+
+wd_endpoint <- "https://query-next.wikidata.org/sparql"
+
+xmas_sparql <- 
+"SELECT ?person ?personLabel ?sexLabel ?birth 
+WHERE {
+  ?person wdt:P31 wd:Q5 ;
+         wdt:P569 ?birth .
+  ?person wdt:P21 ?sex . 
+
+  FILTER(
+    MONTH(?birth) = 12 && DAY(?birth) = 25 
+    && year(?birth)>1499 && year(?birth)<1800
+  )
+ 
+  SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language 
+ 'en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul' .
+  }
+}
+ORDER BY ?birth"
+
+xmas_df <- sparql2df(wd_endpoint, xmas_sparql)
+```
+
+
+## Map resources
+
+
+- [Leaflet](https://leafletjs.com/) 
+- [Leaflet.markercluster plugin](https://github.com/Leaflet/Leaflet.markercluster)
+- [Learning Leaflet](https://observablehq.com/@rahulbot/learning-leaflet) (Observable Notebook)
+- [Leaflet with Online GeoJSON and Slider](https://observablehq.com/d/de61852a430b89e9) (Observable Notebook with filtering method)
+- [Chicago Homicides Leaflet Map](https://observablehq.com/@randomfractals/chicago-homicides-heatmap) (Observable Notebook with markerclusters)
+
+
+
+```{ojs}
+markerCluster = L, require('leaflet.markercluster@1.1.0').catch(() => L.markerClusterGroup)
+```
+
+
+```{ojs}
+markerClusterCSS = html`<link href='${resolve('leaflet.markercluster@1.1.0/dist/MarkerCluster.Default.css')}' rel='stylesheet' />`
+```
+
+
+```{css}
+#xmas_info ul li ul {display: inline; padding: 2px 0;}
+#xmas_info ul li ul li {display: inline; padding: 0 3px; border: 1px solid white;}
+
+.xmas_description { border: 1px solid #146B3A; background-color: #F6EFE2; padding: 10px; margin: 10px 0;}
+.xmas_description div#xmas_info h3 {margin: 10px 0;}
+
+#xmas_info h3 a, #xmas_info p a, #xmas_info li a {color: #146b3a !important;}
+
+/* get rid of select boxes in table unless you want to do something with them. */
+.reqtable table input {display: none;} 
+```
+
+
+```{ojs}
+// put this in a separate qmd? it's a lot of code but you don't get error problem if it's in same page...
+// https://observablehq.com/@mootari/range-slider
+// https://old.observablehq.com/@vis-interfaces/range_slider_label_editted
+
+// interval and rangeInput are the mootari originals, interval2 has adjusted display of numbers
+
+//import {interval, rangeInput, interval2} from '../components/rangeSlider.qmd'
+
+//import {interval} from '../components/rangeSlider.js' // "error loading dynamically imported module"
+
+
+// don't need to import html.
+
+function interval(range = [], options = {}) {
+  const [min = 0, max = 1] = range;
+  const {
+    step = .001,
+    label = null,
+    value = [min, max],
+    format = ([start, end]) => `${start} … ${end}`,
+    color,
+    width,
+    theme,
+  } = options;
+
+  const __ns__ = DOM.uid('scope').id;
+  const css = `
+#${__ns__} {
+  font: 13px/1.2 var(--sans-serif);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  max-width: 100%;
+  width: auto;
+}
+@media only screen and (min-width: 30em) {
+  #${__ns__} {
+    flex-wrap: nowrap;
+    width: 360px;
+  }
+}
+#${__ns__} .label {
+  width: 120px;
+  padding: 5px 0 4px 0;
+  margin-right: 6.5px;
+  flex-shrink: 0;
+}
+#${__ns__} .form {
+  display: flex;
+  width: 100%;
+}
+#${__ns__} .range {
+  flex-shrink: 1;
+  width: 100%;
+}
+#${__ns__} .range-slider {
+  width: 100%;
+}
+  `;
+  
+  const $range = rangeInput({min, max, value: [value[0], value[1]], step, color, width, theme});
+  const $output = html`<output>`;
+  const $view = html`<div id=${__ns__}>
+${label == null ? '' : html`<div class="label">${label}`}
+<div class=form>
+  <div class=range>
+    ${$range}<div class=range-output>${$output}</div>
+  </div>
+</div>
+${html`<style>${css}`}
+  `;
+
+  const update = () => {
+    const content = format([$range.value[0], $range.value[1]]);
+    if(typeof content === 'string') $output.value = content;
+    else {
+      while($output.lastChild) $output.lastChild.remove();
+      $output.appendChild(content);
+    }
+  };
+  $range.oninput = update;
+  update();
+  
+  return Object.defineProperty($view, 'value', {
+    get: () => $range.value,
+    set: ([a, b]) => {
+      $range.value = [a, b];
+      update();
+    },
+  });
+}
+
+function rangeInput(options = {}) {
+  const {
+    min = 0,
+    max = 100,
+    step = 'any',
+    value: defaultValue = [min, max],
+    color,
+    width,
+    theme = theme_Flat,
+  } = options;
+  
+  const controls = {};
+  const scope = randomScope();
+  const clamp = (a, b, v) => v < a ? a : v > b ? b : v;
+  const html = htl.html;
+
+  // Will be used to sanitize values while avoiding floating point issues.
+  const input = html`<input type=range ${{min, max, step}}>`;
+  
+  const dom = html`<div class=${`${scope} range-slider`} style=${{
+    color,
+    width: cssLength(width),
+  }}>
+  ${controls.track = html`<div class="range-track">
+    ${controls.zone = html`<div class="range-track-zone">
+      ${controls.range = html`<div class="range-select" tabindex=0>
+        ${controls.min = html`<div class="thumb thumb-min" tabindex=0>`}
+        ${controls.max = html`<div class="thumb thumb-max" tabindex=0>`}
+      `}
+    `}
+  `}
+  ${html`<style>${theme.replace(/:scope\b/g, '.'+scope)}`}
+</div>`;
+
+  let value = [], changed = false;
+  Object.defineProperty(dom, 'value', {
+    get: () => [...value],
+    set: ([a, b]) => {
+      value = sanitize(a, b);
+      updateRange();
+    },
+  });
+
+  const sanitize = (a, b) => {
+    a = isNaN(a) ? min : ((input.value = a), input.valueAsNumber);
+    b = isNaN(b) ? max : ((input.value = b), input.valueAsNumber);
+    return [Math.min(a, b), Math.max(a, b)];
+  }
+  
+  const updateRange = () => {
+    const ratio = v => (v - min) / (max - min);
+    dom.style.setProperty('--range-min', `${ratio(value[0]) * 100}%`);
+    dom.style.setProperty('--range-max', `${ratio(value[1]) * 100}%`);
+  };
+
+  const dispatch = name => {
+    dom.dispatchEvent(new Event(name, {bubbles: true}));
+  };
+  const setValue = (vmin, vmax) => {
+    const [pmin, pmax] = value;
+    value = sanitize(vmin, vmax);
+    updateRange();
+    // Only dispatch if values have changed.
+    if(pmin === value[0] && pmax === value[1]) return;
+    dispatch('input');
+    changed = true;
+  };
+  
+  setValue(...defaultValue);
+  
+  // Mousemove handlers.
+  const handlers = new Map([
+    [controls.min, (dt, ov) => {
+      const v = clamp(min, ov[1], ov[0] + dt * (max - min));
+      setValue(v, ov[1]);
+    }],
+    [controls.max, (dt, ov) => {
+      const v = clamp(ov[0], max, ov[1] + dt * (max - min));
+      setValue(ov[0], v);
+    }],
+    [controls.range, (dt, ov) => {
+      const d = ov[1] - ov[0];
+      const v = clamp(min, max - d, ov[0] + dt * (max - min));
+      setValue(v, v + d);
+    }],
+  ]);
+  
+  // Returns client offset object.
+  const pointer = e => e.touches ? e.touches[0] : e;
+  // Note: Chrome defaults "passive" for touch events to true.
+  const on  = (e, fn) => e.split(' ').map(e => document.addEventListener(e, fn, {passive: false}));
+  const off = (e, fn) => e.split(' ').map(e => document.removeEventListener(e, fn, {passive: false}));
+  
+  let initialX, initialV, target, dragging = false;
+  function handleDrag(e) {
+    // Gracefully handle exit and reentry of the viewport.
+    if(!e.buttons && !e.touches) {
+      handleDragStop();
+      return;
+    }
+    dragging = true;
+    const w = controls.zone.getBoundingClientRect().width;
+    e.preventDefault();
+    handlers.get(target)((pointer(e).clientX - initialX) / w, initialV);
+  }
+  
+  
+  function handleDragStop(e) {
+    off('mousemove touchmove', handleDrag);
+    off('mouseup touchend', handleDragStop);
+    if(changed) dispatch('change');
+  }
+  
+  invalidation.then(handleDragStop);
+  
+  dom.ontouchstart = dom.onmousedown = e => {
+    dragging = false;
+    changed = false;
+    if(!handlers.has(e.target)) return;
+    on('mousemove touchmove', handleDrag);
+    on('mouseup touchend', handleDragStop);
+    e.preventDefault();
+    e.stopPropagation();
+    
+    target = e.target;
+    initialX = pointer(e).clientX;
+    initialV = value.slice();
+  };
+  
+  controls.track.onclick = e => {
+    if(dragging) return;
+    changed = false;
+    const r = controls.zone.getBoundingClientRect();
+    const t = clamp(0, 1, (pointer(e).clientX - r.left) / r.width);
+    const v = min + t * (max - min);
+    const [vmin, vmax] = value, d = vmax - vmin;
+    if(v < vmin) setValue(v, v + d);
+    else if(v > vmax) setValue(v - d, v);
+    if(changed) dispatch('change');
+  };
+  
+  return dom;
+}
+```
+
+
+```{ojs}
+// based on a version by @vis-interfaces which has min/max labels to left/right of the slider
+// it made a few adjustments ton the interval function itself, but most of the work is done in the next chunk
+// my amendments: use css float instead of <pre> fixed width.
+// can add more css in the function and/or have css block in qmd.
+
+function interval2(range = [], options = {}) {
+  const [min = 0, max = 1] = range;
+  const {
+    step = 0.001,
+    label = null,
+    value = [min, max],
+    format = ([start, end]) =>
+        html`<div style="margin:0; padding:0"><span class="range-num-start">${start}</span><span class="range-space"> </span><span class="range-num-end">${end}</span>`,
+    color,
+    width,
+    theme,
+    //__ns__ = randomScope(), // used in OF instead of DOM.
+  } = options;
+
+  const html = htl.html; // need this in ojs
+  const __ns__ = DOM.uid("scope").id; // OJS 
+  const css = `
+#${__ns__} {
+  font: 13px/1.2 var(--sans-serif);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  max-width: 100%;
+  width: auto;
+}
+@media only screen and (min-width: 30em) {
+  #${__ns__} {
+    flex-wrap: nowrap;
+    width: 360px;
+  }
+}
+#${__ns__} .label {
+  width: 120px;
+  padding: 5px 0 4px 0;
+  margin-right: 6.5px;
+  flex-shrink: 0;
+}
+#${__ns__} .form {
+  display: flex;
+  width: 100%;
+}
+#${__ns__} .range {
+  flex-shrink: 1;
+  width: 100%;
+}
+#${__ns__} .range-slider {
+  width: 100%;
+}
+#${__ns__} .range-num-end {float: right;}
+#${__ns__} div.range-output output {width: 100%}
+  `;
+
+  const $range = rangeInput({
+    min,
+    max,
+    value: [value[0], value[1]],
+    step,
+    color,
+    width,
+    theme
+  });
+  const $output = html`<output>`;
+  const $view = html`<div id=${__ns__}>
+${label == null ? "" : html`<div class="label">${label}`}
+<div class=form>
+  <div class=range>
+    ${$range}
+    <div class=range-output>${$output}</div>
+  </div>
+</div>
+${html`<style>${css}`}
+  `;
+
+  const update = () => {
+    const content = format([$range.value[0], $range.value[1]]);
+    if (typeof content === "string") $output.value = content;
+    else {
+      while ($output.lastChild) $output.lastChild.remove();
+      $output.appendChild(content);
+    }
+  };
+  $range.oninput = update;
+  update();
+
+  return Object.defineProperty($view, "value", {
+    get: () => $range.value,
+    set: ([a, b]) => {
+      $range.value = [a, b];
+      update();
+    }
+  });
+}
+```
+
+
+```{ojs}
+
+// https://observablehq.com/@vis-interfaces/range_slider_label_editted
+
+jashkenasInput = function input(config) {
+  let {
+    form,
+    type = "text",
+    attributes = {},
+    action,
+    getValue,
+    title,
+    description,
+    format,
+    display,
+    submit,
+    options
+  } = config;
+  const wrapper = html`<div></div>`;
+  if (!form)
+    form = html`<form>
+	<input name=input type=${type} />
+  </form>`;
+  Object.keys(attributes).forEach(key => {
+    const val = attributes[key];
+    if (val != null) form.input.setAttribute(key, val);
+  });
+  if (submit)
+    form.append(
+      html`<input name=submit type=submit style="margin: 0 0.75em" value="${
+        typeof submit == "string" ? submit : "Submit"
+      }" />`
+    );
+  form.append(
+    html`<output name=output style="font: 14px Menlo, Consolas, monospace; margin-left: 0.5em;"></output>`
+  );
+  if (title)
+    form.prepend(
+      html`<div style="font: 700 0.9rem sans-serif; margin-bottom: 3px;">${title}</div>`
+    );
+  if (description)
+    form.append(
+      html`<div style="font-size: 0.85rem; font-style: italic; margin-top: 3px;">${description}</div>`
+    );
+  if (format)
+    format = typeof format === "function" ? format : d3.format(format);
+  if (action) {
+    action(form);
+  } else {
+    const verb = submit
+      ? "onsubmit"
+      : type == "button"
+      ? "onclick"
+      : type == "checkbox" || type == "radio"
+      ? "onchange"
+      : "oninput";
+    form[verb] = e => {
+      e && e.preventDefault();
+      const value = getValue ? getValue(form.input) : form.input.value;
+      if (form.output) {
+        const out = display ? display(value) : format ? format(value) : value;
+        if (out instanceof window.Element) {
+          while (form.output.hasChildNodes()) {
+            form.output.removeChild(form.output.lastChild);
+          }
+          form.output.append(out);
+        } else {
+          form.output.value = out;
+        }
+      }
+      form.value = value;
+      if (verb !== "oninput")
+        form.dispatchEvent(new CustomEvent("input", { bubbles: true }));
+    };
+    if (verb !== "oninput")
+      wrapper.oninput = e => e && e.stopPropagation() && e.preventDefault();
+    if (verb !== "onsubmit") form.onsubmit = e => e && e.preventDefault();
+    form[verb]();
+  }
+  while (form.childNodes.length) {
+    wrapper.appendChild(form.childNodes[0]);
+  }
+  form.append(wrapper);
+  return form;
+}
+
+```
+
+
+
+```{ojs}
+// only included the default theme_Flat theme here. there are more... don't like any of them.
+
+function randomScope(prefix = 'scope-') {
+  return prefix + (performance.now() + Math.random()).toString(32).replace('.', '-');
+}
+
+cssLength = v => v == null ? null : typeof v === 'number' ? `${v}px` : `${v}`
+
+
+theme_Flat = `
+/* Options */
+:scope {
+  color: #3b99fc;
+  width: 240px;
+}
+
+:scope {
+  position: relative;
+  display: inline-block;
+  --thumb-size: 15px;
+  --thumb-radius: calc(var(--thumb-size) / 2);
+  padding: var(--thumb-radius) 0;
+  margin: 2px;
+  vertical-align: middle;
+}
+:scope .range-track {
+  box-sizing: border-box;
+  position: relative;
+  height: 7px;
+  background-color: hsl(0, 0%, 80%);
+  overflow: visible;
+  border-radius: 4px;
+  padding: 0 var(--thumb-radius);
+}
+:scope .range-track-zone {
+  box-sizing: border-box;
+  position: relative;
+}
+:scope .range-select {
+  box-sizing: border-box;
+  position: relative;
+  left: var(--range-min);
+  width: calc(var(--range-max) - var(--range-min));
+  cursor: ew-resize;
+  background: currentColor;
+  height: 7px;
+  border: inherit;
+}
+/* Expands the hotspot area. */
+:scope .range-select:before {
+  content: "";
+  position: absolute;
+  width: 100%;
+  height: var(--thumb-size);
+  left: 0;
+  top: calc(2px - var(--thumb-radius));
+}
+:scope .range-select:focus,
+:scope .thumb:focus {
+  outline: none;
+}
+:scope .thumb {
+  box-sizing: border-box;
+  position: absolute;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+
+  background: #fcfcfc;
+  top: -4px;
+  border-radius: 100%;
+  border: 1px solid hsl(0,0%,55%);
+  cursor: default;
+  margin: 0;
+}
+:scope .thumb:active {
+  box-shadow: inset 0 var(--thumb-size) #0002;
+}
+:scope .thumb-min {
+  left: calc(-1px - var(--thumb-radius));
+}
+:scope .thumb-max {
+  right: calc(-1px - var(--thumb-radius));
+}
+`
+```
+

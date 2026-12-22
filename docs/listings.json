@@ -2,6 +2,7 @@
   {
     "listing": "/blog.html",
     "items": [
+      "/posts/wikidata-early-modern-christmas-people/index.html",
       "/posts/olympics-women-sports-representation/index.html",
       "/posts/atb-people-early-network/index.html",
       "/posts/atb-people-events-network/index.html",
@@ -57,6 +58,7 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/wikidata-early-modern-christmas-people/index.html",
       "/posts/olympics-women-sports-representation/index.html",
       "/posts/atb-people-early-network/index.html",
       "/posts/atb-people-events-network/index.html",
