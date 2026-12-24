@@ -21,17 +21,24 @@ I found out recently that Wikidata is [migrating to a new version](https://www.w
 
 And it's December, so why not explore early modern people in Wikidata who were born on Christmas Day?
 
-*Bonus*: here's a [grid](https://w.wiki/3LdM2){target="_blank"} of people in the query results who have linked portraits on Wikimedia Commons.
+Apart from locations, I've selected certain kinds of information that are regularly recorded: parents, spouses, occupation and/or position held, [country of citizenship](https://www.wikidata.org/wiki/Property:P27), and links to Wikipedia. People often have Wikipedia pages on several different language sites and I show up to two per person (just one in the table). If there's an English language page, it will be prioritised. 
+
+I could have included *many* more categories of information more or less frequently recorded: children, siblings, titles, manner of death, languages, religion, education, instrument played, links to other databases... you get the idea.
+
+
+*Bonus*: [grid](https://w.wiki/3M9VE){target="_blank"} of people in the query results who have linked portraits on Wikimedia Commons.
+
 
 ### notes and caveats
 
+*Update*: in the first version of this post I completely forgot about the [problem of calendars](https://en.wikipedia.org/wiki/Proleptic_Gregorian_calendar). I didn't realise that Wikidata's approach is to convert dates recorded as [Julian](https://en.wikipedia.org/wiki/Julian_calendar) calendar to [Gregorian](https://en.wikipedia.org/wiki/Gregorian_calendar) before returning results. 
+
+It's a valid approach to the problem. But it means that people who understood *themselves* to have been born on Christmas Day, like [Isaac Newton](https://www.wikidata.org/wiki/Q935) are excluded from results. That's how historians would normally record their birthdays too. I'm *very* grateful to **@tagishsimon** who came up with the [more complicated SPARQL query](https://bsky.app/profile/tagishsimon.bsky.social/post/3n5f32d7lxc25) needed to achieve this.
+
 The information presented is only as reliable as Wikidata itself. Expect, well, let's call them quirks. There aren't usually many gross errors (every piece of information entered is *supposed* to have supporting references), but the way in which it's created by many people means that it can often be inconsistent; for example, in practice there seem to be rather fuzzy boundaries between [occupation](https://www.wikidata.org/wiki/Property:P106) and [position held](https://www.wikidata.org/wiki/Property:P39), and labels for either often defy standardisation. 
 
-The query I'm using has an inherent bias towards people about whom enough is known to record a precise date of birth, and the map further reduces it to those who have a mappable place of birth or death (though the full set of nearly 1000 people can be browsed in the table). The geographical concentrations are also revealing of the database's biases.
+The query I'm using has an inherent bias towards people about whom enough is known to record a precise date of birth, and the map further reduces it to those who have a mappable place of birth or death (though the full set of nearly 1000 people can be browsed in the table). The geographical concentrations are also revealing of the database's biases. And, as is so often the case, men are heavily over-represented.
 
-Apart from locations, I've selected certain kinds of information that are regularly recorded: parents, spouses, occupation and/or position held, [country of citizenship](https://www.wikidata.org/wiki/Property:P27), and links to Wikipedia. People often have Wikipedia pages on several different language sites and I show a maximum of two per person (just one in the table). If there's an English language page, that will be prioritised. 
-
-I could have included *many* more categories of information more or less frequently recorded: children, siblings, titles, manner of death, languages, religion, education, instrument played, links to other databases... you get the idea.
 
 
 
@@ -56,25 +63,6 @@ sparql2df_prefix <- function(endpoint, prefixes, data) {
   sparql2df(endpoint, paste(prefixes, data))
 }
 
-# a standard query using bn_prefixes and bn_endpoint. sparql= 'query string *without prefixes*'
-bn_std_query <- function(sparql){
-  c(paste(
-    bn_prefixes,
-    sparql
-  )) |>
-    sparql2df(endpoint=bn_endpoint) 
-}
-
-
-#mutate(across(c(a, b), ~str_extract(., "([^/]*$)") )) 
-# previous: \\bQ\\d+$
-# make an ID out of a wikibase item URL. v is often but not always person. could be eg item, place, woman, etc.
-make_item_id <- function(df, v) {
-  df |>
-    mutate(id = str_extract({{v}}, "([^/]*$)")) |>
-    relocate(id)
-}
-
 # use across to extract IDs from URLs for 1 or more cols, no renaming or relocating
 # across_cols can be any tidy-select kind of thing
 # generally only use this on ID cols, but sometimes qualifiers can be mixed: what if there were a / somewhere in a non URI  ??? 
@@ -85,7 +73,7 @@ make_ids <- function(data, across_cols=NULL, ...) {
 }
 
 
-wd1_endpoint <- "https://query.wikidata.org/sparql" 
+#wd1_endpoint <- "https://query.wikidata.org/sparql" 
 
 wd_endpoint <- "https://query-next.wikidata.org/sparql"
 
@@ -96,128 +84,126 @@ wikidata_url <- "https://www.wikidata.org/wiki/"
 
 start_year <- "1499"
 end_year <- "1800"
-lang_codes <- "mul, en, fr, de, it, es, nl, ru, ja, zh, pt, pl, sv, ar, uk, ca, und, bg, cs, da, he, hyw, hy, tr, be, fa, hu, mk, sk, ur" # string not vector!
-# probably only really need these: "en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul"
-```
 
+lang_codes <- "en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul"
 
+rawdate <-
+'
+  ?person p:P569 ?bs .
+  ?bs a wikibase:BestRank.
+  ?bs psv:P569 ?bsv.
+  ?bsv wikibase:timePrecision "11"^^xsd:integer .
+  ?bsv wikibase:timeValue ?rawdate.
+  ?bsv wikibase:timeCalendarModel ?cal.
+'
 
-
-```{r death}
-# keep birth to do the check
-
-death_date_sparql <-
-  glue(.open = "[[", .close = "]]", 
-"SELECT distinct ?person ?birth ?death ?precision
-WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth ;
-         wdt:P21 ?sex . 
-  # death date with precision
-  ?person p:P570  ?statement. # date 
-  ?statement psv:P570 ?valueNode.
-  ?valueNode wikibase:timeValue ?death.
-  ?valueNode wikibase:timePrecision ?precision.
-
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
-}
-ORDER BY ?birth
-")
-
-death_result_df <- sparql2df(wd_endpoint, death_date_sparql)
-
-death_deduped <-
-death_result_df |>
-  make_ids(c(person)) |>
-  mutate(across(c(birth, death), ~parse_date_time(., "ymdHMS"))) |>
-  mutate(year_death=year(death), year_birth=year(birth)) |>
-# 3 have same birth and death date; 1 might be correct (unnamed baby), other two def wrong. just drop all 3
-  filter(year_death>year_birth) |>
-  # now you can drop birth
-  distinct(person, death, precision, year_death) |>
-  #arrange(person) |>
-  #add_count(person) |>
-  #filter(n>1) |>
-  group_by(person) |>
-  # arrange by precision first, so most precise are always last
-  arrange(precision, death, .by_group = TRUE) |>
-  # this was for checking that the final outcome was most precise.
-  # mutate(min_precision=min(precision), max_precsion=max(precision)) |>
-  # now get just the last row. checks seem good.
-  top_n(1, row_number()) |>
-  ungroup() 
-
-# needed this when death was in main query as an optional
-#  mutate(death = if_else(str_detect(death, "www.wikidata.org/.well-known/genid/"), NA, death)) |>
-# also don't need the !NA filter now
-#  filter(year_birth<year_death | is.na(year_death))
-```
-
-
-
-```{r main-query}
-# no longer including death date or geo queries.
-# but should include all necessary lang codes to ensure that no one lacks a label.
-
-xmas_sparql <- 
-glue(.open = "[[", .close = "]]", 
+rawdate_filter <-
 "
-SELECT ?person ?personLabel ?sexLabel ?birth
-?occupationLabel ?positionLabel 
-?fatherLabel ?motherLabel ?spouseLabel
- ?image ?occupation ?position ?father ?mother ?spouse
-WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
-  ?person wdt:P21 ?sex . # only lose 4 without optional?
-  #OPTIONAL { ?person wdt:P570 ?death . }
-  optional { ?person wdt:P106 ?occupation . }
-  optional { ?person wdt:P39 ?position . }
-  optional { ?person wdt:P22 ?father . }
-  optional { ?person wdt:P25 ?mother . }
-  optional { ?person wdt:P26 ?spouse . }
-  #optional { ?person wdt:P40 ?child . } # get these separately if you want them
-  optional { ?person wdt:P18 ?image . } # not that many...  
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
-  SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
-}
-ORDER BY ?birth
-")
+FILTER( 
+     MONTH(?rawdate) = 12 && DAY(?rawdate) = 25 && ?cal=wd:Q1985727 && year(?rawdate)>=1500 && year(?rawdate)<1800 
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  5 && ?cal=wd:Q1985786 && year(?rawdate)>=1701 && year(?rawdate)<1800
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  4 && ?cal=wd:Q1985786 && year(?rawdate)>=1501 && year(?rawdate)<1700
+)
+"
+
+```
 
 
-  # image = p18. 
-  # p27 country of citizenship. p19 place of birth. p20 place of death.
-  # p735 given name. p734  family name. p22 father. p25 mother. p26 spouse. p40 child.
-  # p97 noble title. p106 occupation. p39 position held. p140 religion/worldview. p69 educated at
-  # p569 date of birth. p570 date of death.
+```{r new-birth}
+# xmas births with the new filter and processing
+
+new_birth_sparql <-
+glue(.open = "[[", .close = "]]", 
+'
+select distinct ?person ?personLabel ?sexLabel ?rawdate ?calLabel ?birth 
+where {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex .
+  
+  [[rawdate]]
+
+  [[rawdate_filter]]
+
+bind(coalesce( 
+IF(?cal = wd:Q1985727, "P0D"^^xsd:dayTimeDuration, 1/0), # no change if Gregorian
+IF(?cal = wd:Q1985786 && ?rawdate >= "1700-03-01T00:00:00"^^xsd:dateTime, "P11D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1500-03-01T00:00:00"^^xsd:dateTime, "P10D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1400-03-01T00:00:00"^^xsd:dateTime, "P9D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1300-03-01T00:00:00"^^xsd:dateTime, "P8D"^^xsd:dayTimeDuration, 1/0),
+"undefined") as ?duration)
+
+bind(?rawdate - ?duration AS ?birth)
+  
+    SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language "[[lang_codes]]" .
+  }
+} order by ?rawdate
+')
 
 
-xmas_main_df <- sparql2df(wd_endpoint, xmas_sparql)
+xmas_birth_df <- sparql2df(wd_endpoint, new_birth_sparql)
 
-xmas_main <-
-xmas_main_df |>
-  make_ids(c(person, occupation, position, father, mother, spouse )) |>
+xmas_birth_deduped <-
+xmas_birth_df |>
+  make_ids(person) |>
   mutate(across(everything(), ~na_if(., ""))) |>
   mutate(birth=parse_date_time(birth, "ymdHMS")) |>
   mutate(year_birth=year(birth))  |>
   # this shouldn't make any difference now. 
   filter(!str_detect(personLabel, "^Q\\d")) |>
-  # 1 person has both m and f. drop.
-  filter(n_distinct(sexLabel)==1, .by = person) 
-
-
-# these are all the same precision (obvs) so don't fanny about.
-birth_deduped <-
-xmas_main |>
-  distinct(person, birth, year_birth) |>
+  # 1 person had both m and f. drop. don't seem to need this now...
+  filter(n_distinct(sexLabel)==1, .by = person) |>
+  # 3 people with >1 birth date.
   group_by(person) |>
-  top_n(1, year_birth) |>
+  top_n(1, birth) |>
   ungroup()
+```
+
+
+
+```{r new-optionals}
+# main query with optionals and rawdate filter but don't need date processing. you do need the optionals in the select tough!
+
+optionals_sparql <-
+glue(.open = "[[", .close = "]]", 
+"SELECT ?person ?personLabel ?sexLabel ?rawdate 
+?occupationLabel ?positionLabel 
+?fatherLabel ?motherLabel ?spouseLabel
+?occupation ?position ?father ?mother ?spouse  # ?image 
+
+WHERE {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex . 
+  
+  [[rawdate]]
+  
+  optional { ?person wdt:P106 ?occupation . }
+  optional { ?person wdt:P39 ?position . }
+  optional { ?person wdt:P22 ?father . }
+  optional { ?person wdt:P25 ?mother . }
+  optional { ?person wdt:P26 ?spouse . }
+  #optional { ?person wdt:P18 ?image . } # not that many... 
+
+  [[rawdate_filter]]
+ 
+  SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language '[[lang_codes]]' .
+  }
+}
+ORDER BY ?rawdate")
+
+xmas_optionals_df <- sparql2df(wd_endpoint, optionals_sparql)
+
+xmas_optionals <-
+xmas_optionals_df |>
+  make_ids(c(person, spouse, mother, father, occupation, position, )) |>
+  mutate(across(everything(), ~na_if(., ""))) |>
+  mutate(rawdate=parse_date_time(rawdate, "ymdHMS")) 
 
 
 ## make a single html string with <li> and then you don't have to worry about making loops in leaflet
 xmas_spouses_html <-
-xmas_main |>
+xmas_optionals |>
   filter(!is.na(spouse)) |>
   filter(str_detect(spouse, "^Q")) |>
   distinct(person, spouse, spouseLabel)  |>
@@ -229,7 +215,7 @@ xmas_main |>
 
 # ditto occupations. in fact combine with positions held
 xmas_occupations_html <-
-  xmas_main |>
+  xmas_optionals |>
   filter(!is.na(occupation)) |>
   filter(str_detect(occupation, "^Q")) |>
   # one occupation without label, just drop it.
@@ -237,7 +223,7 @@ xmas_occupations_html <-
   select(person, occupationLabel)  |>
   #rename(occposLabel = occupationLabel) |>
   bind_rows(
-    xmas_main |>
+    xmas_optionals |>
   filter(!is.na(position)) |>
   filter(str_detect(position, "^Q")) |>
   distinct(person, positionLabel) |>
@@ -245,6 +231,9 @@ xmas_occupations_html <-
   ) |>
   distinct(person, occupationLabel) |>
   arrange(person) |>
+## if you want to have links... (and need to put the ids back in first)
+# mutate(occupation_link_url = glue("{wikidata_url}{occupation}")) |>
+# mutate(occupation_link_html = glue("<li><a href='{occupation_link_url}' target='_blank'>{occupationLabel}</a></li>")) |>
   mutate(occupation_link_html = glue("<li>{occupationLabel}</li>")) |>
   group_by(person) |>
   arrange(str_to_lower(occupationLabel), .by_group = TRUE) |>
@@ -252,58 +241,156 @@ xmas_occupations_html <-
   ungroup()
 
 
-xmas_image_deduped <-
-xmas_main |>
-  filter(!is.na(image)) |>
-  distinct(person, image) |>
+```
+
+
+```{r death-updated}
+# keep birth to do the check
+
+death_date_sparql <-
+'select distinct ?person ?rawdate ?calLabel  ?rawdeath ?death ?dcalLabel ?precision
+where {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex .
+  ?person wdt:P570 ?deathwdt . # keep this as an initial filter...
+  
+  ?person p:P569 ?bs .
+  ?bs a wikibase:BestRank.
+  ?bs psv:P569 ?bsv.
+  ?bsv wikibase:timePrecision "11"^^xsd:integer .
+  ?bsv wikibase:timeValue ?rawdate.
+  ?bsv wikibase:timeCalendarModel ?cal.
+         
+  # death date with precision 
+
+  ?person p:P570  ?ds.  
+  ?ds psv:P570 ?valueNode.
+  ?valueNode wikibase:timeValue ?rawdeath.
+  ?valueNode wikibase:timePrecision ?precision.
+  ?valueNode wikibase:timeCalendarModel ?dcal .  
+   
+FILTER( 
+    ( MONTH(?rawdate) = 12 && DAY(?rawdate) = 25 && ?cal=wd:Q1985727 && year(?rawdate)>=1500 && year(?rawdate)<1800 
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  5 && ?cal=wd:Q1985786 && year(?rawdate)>=1701 && year(?rawdate)<1800
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  4 && ?cal=wd:Q1985786 && year(?rawdate)>=1501 && year(?rawdate)<1700 )
+  && ?precision>7
+)
+
+bind(coalesce( 
+IF(?dcal = wd:Q1985727, "P0D"^^xsd:dayTimeDuration, 1/0), # no change if Gregorian
+IF(?dcal = wd:Q1985786 && ?rawdeath >= "1700-03-01T00:00:00"^^xsd:dateTime, "P11D"^^xsd:dayTimeDuration, 1/0),
+IF(?dcal = wd:Q1985786 && ?rawdeath >= "1500-03-01T00:00:00"^^xsd:dateTime, "P10D"^^xsd:dayTimeDuration, 1/0),
+#IF(?dcal = wd:Q1985786 && ?rawdeath >= "1400-03-01T00:00:00"^^xsd:dateTime, "P9D"^^xsd:dayTimeDuration, 1/0),
+#IF(?dcal = wd:Q1985786 && ?rawdeath >= "1300-03-01T00:00:00"^^xsd:dateTime, "P8D"^^xsd:dayTimeDuration, 1/0),
+"undefined") as ?duration)
+
+bind(?rawdeath - ?duration AS ?death)
+  
+    SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language "[AUTO_LANGUAGE], en" .
+  }
+} 
+order by ?rawdate
+'
+
+death_result_df <- sparql2df(wd_endpoint, death_date_sparql)
+
+death_deduped <-
+death_result_df |>
+  make_ids(c(person)) |>
+  mutate(across(c(rawdate, rawdeath, death), ~parse_date_time(., "ymdHMS"))) |>
+  mutate(year_death=year(rawdeath), year_birth=year(rawdate)) |>
+  # now only 1 the same. drop as before.
+  filter(year_death>year_birth) |>
+  # now you can drop birth. don't think you need raw death or calendar. but will need to redo year.
+  distinct(person, death, precision) |>
+  #arrange(person) |>
+  #add_count(person) |>
+  #filter(n>1) |>
   group_by(person) |>
+  # arrange by precision first, most precise are always last
+  arrange(precision, death, .by_group = TRUE) |>
+  # this was for checking that the final outcome was most precise.
+  # mutate(min_precision=min(precision), max_precision=max(precision)) |>
+  # just the last row. checks seem good.
   top_n(1, row_number()) |>
-  ungroup()
+  ungroup() |>
+  mutate(year_death = year(death))
+
 ```
 
 
 
-```{r wikipedia}
-wiki_sparql <- "
-SELECT ?person ?birth ?wikipedia
-WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
-  ?person wdt:P21 ?sex . # only lose 4 without optional?
+```{r main-query}
 
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>1499 && year(?birth)<1800)
-         
-          ?wikipedia schema:about ?person .
-          #?wikipedia schema:inLanguage 'en' .
-         
-          #FILTER (SUBSTR(str(?wikipedia), 1, 25) = 'https://en.wikipedia.org/')
-         
-}
+# xmas_image_deduped <-
+# xmas_main |>
+#   filter(!is.na(image)) |>
+#   distinct(person, image) |>
+#   group_by(person) |>
+#   top_n(1, row_number()) |>
+#   ungroup()
+```
+
+
+
+```{r wikipedia-updated}
+wiki_sparql <- 
+glue(.open = "[[", .close = "]]",
 "
+SELECT ?person ?wikipedia
+WHERE {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex . # only lose 4 without optional?
+  
+  [[rawdate]]
+
+  [[rawdate_filter]]
+
+    ?wikipedia schema:about ?person .
+    #?wikipedia schema:inLanguage 'en' .
+ 
+    #FILTER (SUBSTR(str(?wikipedia), 1, 25) = 'https://en.wikipedia.org/')
+}
+")
 
 wiki_result_df <- sparql2df(wd_endpoint, wiki_sparql)
 
 wikipedia_counted <-
 wiki_result_df |>
   make_ids(c(person )) |>
-  distinct(person, wikipedia) |>
-  mutate(where = str_extract(wikipedia, "^.*\\.org")) |>
   filter(str_detect(wikipedia, "wikipedia")) |>
-  add_count(where)
+  #mutate(where = str_extract(wikipedia, "^.*\\.org")) |>
+  mutate(lang = str_match(wikipedia, "https://([a-z]+)")[,2]) |>
+  distinct(person, wikipedia, lang) |>
+  add_count(lang)
 
-## take (up to) two top lang pages for each person. so if there's an english one it should always pick that.
+# wiki_result_df |>
+#   make_ids(c(person )) |>
+#   distinct(person, wikipedia) |>
+#   mutate(where = str_extract(wikipedia, "^.*\\.org")) |>
+#   filter(str_detect(wikipedia, "wikipedia")) |>
+#   add_count(where)
+
+
+## take (up to) two top lang pages for each person. english is most common, so if there's an english one it should always pick that. might need to check there are no ties...
 wikipedia_html <-
 wikipedia_counted |>
   group_by(person) |>
   top_n(2, n) |>
   ungroup() |>
-  mutate(lang = str_match(where, "https://([a-z]+)")[,2]) |>
-  distinct(person, wikipedia, lang)  |>
-  #mutate(w_link_url = glue("{wikipedia}{lang}")) |>
+  #filter(n()>2, .by = person) # check for ties in top 2! don't seem to be any.
   mutate(w_link_html = glue("<li><a href='{wikipedia}' target='_blank'>{lang}</a></li>")) |>
   group_by(person) |>
   arrange(lang, .by_group = TRUE) |>
   summarise(ww = glue_collapse(w_link_html, sep = "\n")) |>
+  ungroup()
+
+# get top one for table
+wikipedia_one <-
+  wikipedia_counted |>
+  group_by(person) |>
+  top_n(1, n) |>
   ungroup()
 
 wiki_commons <-
@@ -311,30 +398,19 @@ wiki_result_df |>
   make_ids(c(person )) |>
   distinct(person, wikipedia) |>
   filter(str_detect(wikipedia, "commons"))
-
-
-# reduce to *one* per person, english first, for the table.
-wikipedia_one <-
-wikipedia_counted |>
-  group_by(person) |>
-  top_n(1, n) |>
-  top_n(1, row_number()) |> # lol don't ask
-  ungroup() |>
-  mutate(lang = str_match(where, "https://([a-z]+)")[,2]) |> 
-  distinct(person, wikipedia, lang) 
 ```
 
 
 
-```{r geocoords}
+
+```{r geocoords-updated}
 birth_geo_sparql <- 
 glue(.open = "[[", .close = "]]", 
 "
-SELECT ?person ?birth 
+SELECT ?person ?rawdate 
 ?place_birthLabel  ?place_birth ?wd_long ?wd_lat
 WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
+  ?person wdt:P31 wd:Q5 .
   ?person wdt:P21 ?sex . # only lose 4 without optional?
   ?person wdt:P19 ?place_birth . 
       ?place_birth wdt:P625 ?wd_geo .  
@@ -342,33 +418,40 @@ WHERE {
       BIND(geof:longitude(?wd_geo) AS ?wd_long) 
       BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
 
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+    
+  [[rawdate]]
+
+  [[rawdate_filter]]
+
   SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
 }
-ORDER BY ?birth
+ORDER BY ?rawdate
 ")
 
 death_geo_sparql <- 
 glue(.open = "[[", .close = "]]", 
 "
-SELECT ?person ?birth ?death
+SELECT ?person ?birth ?rawdate
 ?place_deathLabel  ?place_death
 ?wd_long ?wd_lat
 WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
+  ?person wdt:P31 wd:Q5 .
   ?person wdt:P21 ?sex . 
-  OPTIONAL { ?person wdt:P570 ?death . }
+  #OPTIONAL { ?person wdt:P570 ?death . }
   ?person wdt:P20 ?place_death . 
     ?place_death wdt:P625 ?wd_geo .  
   
     BIND(geof:longitude(?wd_geo) AS ?wd_long) 
     BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
 
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+    
+  [[rawdate]]
+
+  [[rawdate_filter]]
+
   SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
 }
-ORDER BY ?birth
+ORDER BY ?rawdate
 ")
 
 
@@ -377,60 +460,64 @@ ORDER BY ?birth
 citizenship_geo_sparql <- 
 glue(.open = "[[", .close = "]]", 
 "
-SELECT ?person ?birth 
+SELECT ?person ?rawdate 
 ?countryLabel ?country 
 ?wd_long ?wd_lat
 WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
+  ?person wdt:P31 wd:Q5  .
   ?person wdt:P21 ?sex . 
   ?person wdt:P27 ?country . 
    optional {?country wdt:P625 ?wd_geo .  }
   
     BIND(geof:longitude(?wd_geo) AS ?wd_long) 
     BIND(geof:latitude(?wd_geo)  AS ?wd_lat)
+    
+        
+  [[rawdate]]
 
-  FILTER(MONTH(?birth) = 12 && DAY(?birth) = 25 && year(?birth)>[[start_year]] && year(?birth)<[[end_year]])
+  [[rawdate_filter]]
+
   SERVICE wikibase:label { bd:serviceParam wikibase:language '[[lang_codes]]' . }
 }
-ORDER BY ?birth
+ORDER BY ?rawdate
 ")
 
 
 birth_geo_result_df <- sparql2df(wd_endpoint, birth_geo_sparql)
+
 death_geo_result_df <- sparql2df(wd_endpoint, death_geo_sparql)
 citizenship_geo_result_df <- sparql2df(wd_endpoint, citizenship_geo_sparql)
 
 birth_geo_result <-
 birth_geo_result_df |>
   make_ids(c(person, place_birth))|>
-  mutate(across(c(birth), ~parse_date_time(., "ymdHMS")))
+  mutate(across(c(rawdate), ~parse_date_time(., "ymdHMS")))
 
 death_geo_result <-
 death_geo_result_df |>
   make_ids(c(person, place_death)) |>
-  mutate(across(c(birth, death), ~parse_date_time(., "ymdHMS")))
+  mutate(across(c(rawdate), ~parse_date_time(., "ymdHMS")))
 
 citizenship_geo_result <-
 citizenship_geo_result_df |>
   make_ids(c(person, country))|>
-  mutate(across(c(birth), ~parse_date_time(., "ymdHMS")))
+  mutate(across(c(rawdate), ~parse_date_time(., "ymdHMS")))
+
 
 birth_geo_deduped <-
 birth_geo_result |>
-  filter(!is.na(wd_long)) |>
   group_by(person) |>
   top_n(1, row_number()) |>
   ungroup()
 
 death_geo_deduped <-
 death_geo_result |>
-  # this shouldn't be necessary but it is
-  filter(!is.na(wd_long)) |>
-  distinct(person, death, place_deathLabel, place_death, wd_long, wd_lat) |>
+  distinct(person, place_deathLabel, place_death, wd_long, wd_lat) |>
   group_by(person) |>
   top_n(1, row_number()) |>
   ungroup()
+
+# did i have a problem with long geocoords, or is it something that sorts itself out?
 
 
 ## combine birth and death geo into a single column; add type. 
@@ -452,8 +539,8 @@ birth_geo_deduped |>
 
 birth_death_geo <-
 birth_death_geo_type |>
-  left_join(birth_geo_deduped |> select(-birth) |> rename(birth_long=wd_long, birth_lat=wd_lat), join_by(person)) |>
-  left_join(death_geo_deduped |> select(-death) |> rename(death_long=wd_long, death_lat=wd_lat), join_by(person))  |> 
+  left_join(birth_geo_deduped |> rename(birth_long=wd_long, birth_lat=wd_lat), join_by(person)) |>
+  left_join(death_geo_deduped |> rename(death_long=wd_long, death_lat=wd_lat), join_by(person))  |> 
   # geo_type should tell you which type this row is. then birth_death_type tells you what that person has?
   mutate(birth_death_type  = case_when(
     geo_type=="birth death" ~ "birth death same", # one row per person
@@ -480,51 +567,52 @@ citizenship_geo_result |>
 
 
 
-```{r put-things-together}
 
-## one row per person, may want this for a table
+
+```{r put-things-together-updated}
+## one row per person, for a table
 ## anything other than person, sex and birth date may be NA.
 xmas_person <-
-xmas_main |>
+xmas_birth_deduped |>
   arrange(birth) |>
-  distinct(person, personLabel, sexLabel, motherLabel, fatherLabel, mother, father)  |>
-  # clean up a few problem parent labels
+  # drop rawdate/cal now.
+  distinct(person, personLabel, sexLabel, birth, year_birth) |>
+  # add parents
+  left_join(
+    xmas_optionals |>
+    distinct(person, fatherLabel, motherLabel, father, mother), join_by(person)
+  ) |>
+  # clean up any problem parent labels
   mutate(across(c(motherLabel, fatherLabel), ~if_else(str_detect(., "^Q\\d"), NA, .))) |>
   mutate(mother = if_else(is.na(motherLabel), NA, mother)) |>
   mutate(father = if_else(is.na(fatherLabel), NA, father)) |>
-  # add deduped birth and death dates
-  left_join(birth_deduped, join_by(person)) |>
-  left_join(death_deduped |> select(person, death, death_precision=precision, year_death), join_by(person)) |>
+  # add deduped death dates
+  #left_join(birth_deduped, join_by(person)) |>
+  left_join(death_deduped |> rename(death_precision=precision), join_by(person)) |>
   left_join(birth_geo_deduped |> select(person, place_birthLabel, place_birth, birth_long=wd_long, birth_lat=wd_lat), join_by(person)) |>
   left_join(death_geo_deduped |> select(person, place_deathLabel, place_death, death_long=wd_long, death_lat=wd_lat), join_by(person)) |>
-  left_join(xmas_image_deduped, join_by(person)) |>
-  left_join(wikipedia_one, join_by(person))
-  # multi info
-  # if not using this in a map will want these differently (if including the info at all).
-  # left_join(xmas_spouses_html, join_by(person)) |>
-  # left_join(xmas_occupations_html, join_by(person)) |>
-  # left_join(xmas_countries_html, join_by(person))
+  left_join(wikipedia_one |> select(-n), join_by(person))
+
+#  left_join(xmas_image_deduped, join_by(person)) |> 
 
 
 ## *per place* with person info, for the map itself
 xmas_birth_death_geo_person <-
-xmas_main |>
-  distinct(person, personLabel, sexLabel, motherLabel, fatherLabel, mother, father)  |>
-  # clean up a few problem parent labels
-  mutate(across(c(motherLabel, fatherLabel), ~if_else(str_detect(., "^Q\\d"), NA, .))) |>
-  mutate(mother = if_else(is.na(motherLabel), NA, mother)) |>
-  mutate(father = if_else(is.na(fatherLabel), NA, father)) |>
-  # add deduped birth and death dates
-  left_join(birth_deduped, join_by(person)) |>
-  arrange(birth) |>
-  left_join(death_deduped |> select(person, death, death_precision=precision, year_death), join_by(person)) |>
+xmas_person |>
+  select(person, personLabel, sexLabel, birth, year_birth, death, death_precision, year_death, fatherLabel, motherLabel, father, mother) |>
+  inner_join(birth_death_geo |> select(-rawdate) |> filter(!is.na(wd_long)), join_by(person)) |>
   left_join(xmas_spouses_html, join_by(person))  |>
   left_join(xmas_occupations_html, join_by(person)) |>
-  inner_join(birth_death_geo, join_by(person)) |>
   left_join(wikipedia_html, join_by(person))  |>
   left_join(xmas_countries_html, join_by(person))
 
+
 ```
+
+
+
+
+
 
 ```{r}
 # 330
@@ -532,6 +620,7 @@ xmas_main |>
 #   anti_join(xmas_birth_death_geo_person, join_by(person)) |>
 #   count(place_birth, birth_long, place_death, death_long)
 ```
+
 
 ```{r filter-name-lists}
 xmas_names_mapped <-
@@ -543,14 +632,20 @@ xmas_names <-
   xmas_person |>
   select(personLabel, person) |>
   arrange(personLabel)
-```
 
-```{r}
 xmas_places <-
 xmas_birth_death_geo_person |>
   distinct(place_label, place) |>
   arrange(place_label)
 ```
+
+
+```{r}
+ # xmas_person |> 
+ #   filter(is.na(place_birth) & is.na(place_death)) |>
+ #  arrange(personLabel)
+```
+
 
 
 
@@ -584,6 +679,11 @@ xmas_names_mapped =
 xmas_places = 
   ojsXmasPlaces
     .map(d => d.place_label)
+ 
+xmas_names_places =
+xmas_names
+	.concat(xmas_places)
+	.sort()
 ```
 
 
@@ -639,7 +739,7 @@ geoData = createMultiGeoData(ojsXmasGeoPerson)
 
 
 
-## Map
+## The Map
 
 Zoom in (or click on clusters); click on single markers to view individual details. You can also browse and search the table below for people and places of interest.
  
@@ -867,11 +967,10 @@ viewof startEndRange2 = interval2([1500, 1800], {
 ```
 
 ```{ojs}
-viewof searchNames2 = Inputs.search(xmas_names, {label: "Search names"})
-```
+viewof searchNamesPlaces = Inputs.search(xmas_names_places, {label: "Search names and places"})
 
-```{ojs}
-viewof searchPlaces2 = Inputs.search(xmas_places, {label: "Search places"})
+
+//viewof searchPlaces2 = Inputs.search(xmas_places, {label: "Search places"})
 ```
 
 
@@ -889,9 +988,11 @@ filteredTable = Inputs.table(
     (d) => 
     d.year_birth >= startEndRange2[0] && 
     d.year_birth <= startEndRange2[1] &&  
-    searchNames2.includes(d.personLabel) &&
     sexCheck2.includes(d.sexLabel) &&
-    ( searchPlaces2.includes(d.place_deathLabel) || searchPlaces2.includes(d.place_birthLabel)  )
+    ( 
+    searchNamesPlaces.includes(d.personLabel) ||
+    searchNamesPlaces.includes(d.place_deathLabel) || searchNamesPlaces.includes(d.place_birthLabel)  
+    )
   ) , 
   {
 	layout: "auto",
@@ -941,6 +1042,93 @@ filteredTable = Inputs.table(
 - The basic SPARQL query for people born on Christmas Day 1500-1799
 
 ```
+select distinct ?person ?personLabel ?sexLabel ?birth ?rawdate ?calLabel 
+where {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex .
+
+  ?person p:P569 ?bs .
+  ?bs a wikibase:BestRank.
+  ?bs psv:P569 ?bsv.
+  ?bsv wikibase:timePrecision "11"^^xsd:integer .
+  ?bsv wikibase:timeValue ?rawdate.
+  ?bsv wikibase:timeCalendarModel ?cal.
+  
+FILTER( 
+     MONTH(?rawdate) = 12 && DAY(?rawdate) = 25 && ?cal=wd:Q1985727 && year(?rawdate)>=1500 && year(?rawdate)<1800 
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  5 && ?cal=wd:Q1985786 && year(?rawdate)>=1701 && year(?rawdate)<1800
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  4 && ?cal=wd:Q1985786 && year(?rawdate)>=1501 && year(?rawdate)<1700
+)
+
+bind(coalesce( 
+IF(?cal = wd:Q1985727, "P0D"^^xsd:dayTimeDuration, 1/0), # no change if Gregorian
+IF(?cal = wd:Q1985786 && ?rawdate >= "1700-03-01T00:00:00"^^xsd:dateTime, "P11D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1500-03-01T00:00:00"^^xsd:dateTime, "P10D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1400-03-01T00:00:00"^^xsd:dateTime, "P9D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1300-03-01T00:00:00"^^xsd:dateTime, "P8D"^^xsd:dayTimeDuration, 1/0),
+'undefined') as ?duration)
+
+bind(?rawdate - ?duration AS ?birth)
+  
+    SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language "en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul" .
+  }
+} order by ?birth
+```
+
+Try out the query in [WDQS](https://query-next.wikidata.org/#select%20distinct%20%3Fperson%20%3FpersonLabel%20%3FsexLabel%20%3Fbirth%20%3Frawdate%20%3FcalLabel%20%0Awhere%20%7B%0A%20%20%3Fperson%20wdt%3AP31%20wd%3AQ5%20.%0A%20%20%3Fperson%20wdt%3AP21%20%3Fsex%20.%0A%0A%20%20%3Fperson%20p%3AP569%20%3Fbs%20.%0A%20%20%3Fbs%20a%20wikibase%3ABestRank.%0A%20%20%3Fbs%20psv%3AP569%20%3Fbsv.%0A%20%20%3Fbsv%20wikibase%3AtimePrecision%20%2211%22%5E%5Exsd%3Ainteger%20.%0A%20%20%3Fbsv%20wikibase%3AtimeValue%20%3Frawdate.%0A%20%20%3Fbsv%20wikibase%3AtimeCalendarModel%20%3Fcal.%0A%20%20%0A%20%20%20%0AFILTER%28%20%0A%20%20%20%20%20MONTH%28%3Frawdate%29%20%3D%2012%20%26%26%20DAY%28%3Frawdate%29%20%3D%2025%20%26%26%20%3Fcal%3Dwd%3AQ1985727%20%26%26%20year%28%3Frawdate%29%3E%3D1500%20%26%26%20year%28%3Frawdate%29%3C1800%20%0A%20%20%7C%7C%20MONTH%28%3Frawdate%29%20%3D%20%201%20%26%26%20DAY%28%3Frawdate%29%20%3D%20%205%20%26%26%20%3Fcal%3Dwd%3AQ1985786%20%26%26%20year%28%3Frawdate%29%3E%3D1701%20%26%26%20year%28%3Frawdate%29%3C1800%0A%20%20%7C%7C%20MONTH%28%3Frawdate%29%20%3D%20%201%20%26%26%20DAY%28%3Frawdate%29%20%3D%20%204%20%26%26%20%3Fcal%3Dwd%3AQ1985786%20%26%26%20year%28%3Frawdate%29%3E%3D1501%20%26%26%20year%28%3Frawdate%29%3C1700%0A%29%0A%0Abind%28coalesce%28%20%0AIF%28%3Fcal%20%3D%20wd%3AQ1985727%2C%20%22P0D%22%5E%5Exsd%3AdayTimeDuration%2C%201%2F0%29%2C%20%23%20no%20change%20if%20Gregorian%0AIF%28%3Fcal%20%3D%20wd%3AQ1985786%20%26%26%20%3Frawdate%20%3E%3D%20%221700-03-01T00%3A00%3A00%22%5E%5Exsd%3AdateTime%2C%20%22P11D%22%5E%5Exsd%3AdayTimeDuration%2C%201%2F0%29%2C%0AIF%28%3Fcal%20%3D%20wd%3AQ1985786%20%26%26%20%3Frawdate%20%3E%3D%20%221500-03-01T00%3A00%3A00%22%5E%5Exsd%3AdateTime%2C%20%22P10D%22%5E%5Exsd%3AdayTimeDuration%2C%201%2F0%29%2C%0AIF%28%3Fcal%20%3D%20wd%3AQ1985786%20%26%26%20%3Frawdate%20%3E%3D%20%221400-03-01T00%3A00%3A00%22%5E%5Exsd%3AdateTime%2C%20%22P9D%22%5E%5Exsd%3AdayTimeDuration%2C%201%2F0%29%2C%0AIF%28%3Fcal%20%3D%20wd%3AQ1985786%20%26%26%20%3Frawdate%20%3E%3D%20%221300-03-01T00%3A00%3A00%22%5E%5Exsd%3AdateTime%2C%20%22P8D%22%5E%5Exsd%3AdayTimeDuration%2C%201%2F0%29%2C%0A%27undefined%27%29%20as%20%3Fduration%29%0A%0Abind%28%3Frawdate%20-%20%3Fduration%20AS%20%3Fbirth%29%0A%20%20%0A%20%20%20%20SERVICE%20wikibase%3Alabel%20%7B%20%0A%20%20%20%20bd%3AserviceParam%20wikibase%3Alanguage%20%22en%2C%20fr%2C%20de%2C%20it%2C%20es%2C%20nl%2C%20ru%2C%20ja%2C%20zh%2C%20da%2C%20sv%2C%20tr%2C%20hyw%2C%20cs%2C%20ko%2C%20mul%22%20.%0A%20%20%7D%0A%7D%20order%20by%20%3Fbirth%0A%0A%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20){target="_blank"}!
+
+
+- An example of using the query in R (with the [SPARQLchunks](https://aourednik.github.io/SPARQLchunks/) package)
+
+```
+# remotes::install_github("aourednik/SPARQLchunks", build_vignettes = TRUE)
+library(SPARQLchunks) 
+
+wd_endpoint <- "https://query-next.wikidata.org/sparql"
+
+xmas_sparql <- 
+'select distinct ?person ?personLabel ?sexLabel ?birth ?rawdate ?calLabel 
+where {
+  ?person wdt:P31 wd:Q5 .
+  ?person wdt:P21 ?sex .
+
+  ?person p:P569 ?bs .
+  ?bs a wikibase:BestRank.
+  ?bs psv:P569 ?bsv.
+  ?bsv wikibase:timePrecision "11"^^xsd:integer .
+  ?bsv wikibase:timeValue ?rawdate.
+  ?bsv wikibase:timeCalendarModel ?cal.
+  
+   
+FILTER( 
+     MONTH(?rawdate) = 12 && DAY(?rawdate) = 25 && ?cal=wd:Q1985727 && year(?rawdate)>=1500 && year(?rawdate)<1800 
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  5 && ?cal=wd:Q1985786 && year(?rawdate)>=1701 && year(?rawdate)<1800
+  || MONTH(?rawdate) =  1 && DAY(?rawdate) =  4 && ?cal=wd:Q1985786 && year(?rawdate)>=1501 && year(?rawdate)<1700
+)
+
+bind(coalesce( 
+IF(?cal = wd:Q1985727, "P0D"^^xsd:dayTimeDuration, 1/0), # no change if Gregorian
+IF(?cal = wd:Q1985786 && ?rawdate >= "1700-03-01T00:00:00"^^xsd:dateTime, "P11D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1500-03-01T00:00:00"^^xsd:dateTime, "P10D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1400-03-01T00:00:00"^^xsd:dateTime, "P9D"^^xsd:dayTimeDuration, 1/0),
+IF(?cal = wd:Q1985786 && ?rawdate >= "1300-03-01T00:00:00"^^xsd:dateTime, "P8D"^^xsd:dayTimeDuration, 1/0),
+"undefined") as ?duration)
+
+bind(?rawdate - ?duration AS ?birth)
+  
+    SERVICE wikibase:label { 
+    bd:serviceParam wikibase:language "en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul" .
+  }
+} order by ?birth'
+
+xmas_df <- sparql2df(wd_endpoint, xmas_sparql)
+```
+
+
+- The original version of the query
+
+```
 SELECT ?person ?personLabel ?sexLabel ?birth 
 WHERE {
   ?person wdt:P31 wd:Q5 ;
@@ -960,38 +1148,6 @@ WHERE {
 ORDER BY ?birth
 ```
 
-Try out the query in [WDQS](https://w.wiki/3LovK){target="_blank"}!
-
-
-- An example of using the query in R (with the [SPARQLchunks](https://aourednik.github.io/SPARQLchunks/) package)
-
-```
-# remotes::install_github("aourednik/SPARQLchunks", build_vignettes = TRUE)
-library(SPARQLchunks) 
-
-wd_endpoint <- "https://query-next.wikidata.org/sparql"
-
-xmas_sparql <- 
-"SELECT ?person ?personLabel ?sexLabel ?birth 
-WHERE {
-  ?person wdt:P31 wd:Q5 ;
-         wdt:P569 ?birth .
-  ?person wdt:P21 ?sex . 
-
-  FILTER(
-    MONTH(?birth) = 12 && DAY(?birth) = 25 
-    && year(?birth)>1499 && year(?birth)<1800
-  )
- 
-  SERVICE wikibase:label { 
-    bd:serviceParam wikibase:language 
- 'en, fr, de, it, es, nl, ru, ja, zh, da, sv, tr, hyw, cs, ko, mul' .
-  }
-}
-ORDER BY ?birth"
-
-xmas_df <- sparql2df(wd_endpoint, xmas_sparql)
-```
 
 
 ## Map resources
