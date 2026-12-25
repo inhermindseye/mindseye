@@ -29,16 +29,6 @@ I could have included *many* more categories of information more or less frequen
 *Bonus*: [grid](https://w.wiki/3M9VE){target="_blank"} of people in the query results who have linked portraits on Wikimedia Commons.
 
 
-### notes and caveats
-
-*Update*: in the first version of this post I completely forgot about the [problem of calendars](https://en.wikipedia.org/wiki/Proleptic_Gregorian_calendar). I didn't realise that Wikidata's approach is to convert dates recorded as [Julian](https://en.wikipedia.org/wiki/Julian_calendar) calendar to [Gregorian](https://en.wikipedia.org/wiki/Gregorian_calendar) before returning results. 
-
-It's a valid approach to the problem. But it means that people who understood *themselves* to have been born on Christmas Day, like [Isaac Newton](https://www.wikidata.org/wiki/Q935) are excluded from results. That's how historians would normally record their birthdays too. I'm *very* grateful to **@tagishsimon** who came up with the [more complicated SPARQL query](https://bsky.app/profile/tagishsimon.bsky.social/post/3n5f32d7lxc25) needed to achieve this.
-
-The information presented is only as reliable as Wikidata itself. Expect, well, let's call them quirks. There aren't usually many gross errors (every piece of information entered is *supposed* to have supporting references), but the way in which it's created by many people means that it can often be inconsistent; for example, in practice there seem to be rather fuzzy boundaries between [occupation](https://www.wikidata.org/wiki/Property:P106) and [position held](https://www.wikidata.org/wiki/Property:P39), and labels for either often defy standardisation. 
-
-The query I'm using has an inherent bias towards people about whom enough is known to record a precise date of birth, and the map further reduces it to those who have a mappable place of birth or death (though the full set of nearly 1000 people can be browsed in the table). The geographical concentrations are also revealing of the database's biases. And, as is so often the case, men are heavily over-represented.
-
 
 
 
@@ -1024,6 +1014,18 @@ filteredTable = Inputs.table(
 	}
 })
 ```
+
+## Notes and caveats
+
+*Update*: in the first version of this post I completely forgot about the [problem of calendars](https://en.wikipedia.org/wiki/Proleptic_Gregorian_calendar). I didn't realise that Wikidata's approach is to convert dates recorded as [Julian](https://en.wikipedia.org/wiki/Julian_calendar) calendar to [Gregorian](https://en.wikipedia.org/wiki/Gregorian_calendar) before returning results. 
+
+It's a valid approach to the problem. But it means that some people who understood *themselves* to have been born on Christmas Day, like [Isaac Newton](https://www.wikidata.org/wiki/Q935) are excluded from results. That's how historians would normally record their birthdays too. I'm *very* grateful to **@tagishsimon** who came up with the [more complicated SPARQL query](https://bsky.app/profile/tagishsimon.bsky.social/post/3n5f32d7lxc25) needed to achieve the results I wanted.
+
+The information presented is only as reliable as Wikidata itself. Expect, well, let's call them quirks. There aren't usually many gross errors (every piece of information entered is *supposed* to have supporting references), but the way in which it's created by many people means that it can often be inconsistent; for example, in practice there seem to be rather fuzzy boundaries between [occupation](https://www.wikidata.org/wiki/Property:P106) and [position held](https://www.wikidata.org/wiki/Property:P39), and labels for either often defy standardisation. 
+
+The query I'm using has an inherent bias towards people about whom enough is known to record a precise date of birth, and the map further reduces it to those who have a mappable place of birth or death (though the full set of nearly 1000 people can be browsed in the table). The geographical concentrations are also revealing of the database's biases. And, as is so often the case, men are heavily over-represented.
+
+
 
 
 ## Wikidata
